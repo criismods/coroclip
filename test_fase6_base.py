@@ -616,7 +616,7 @@ def test_live_fixes(home: Path, cfg):
         return Path(out_path)
 
     try:
-        live.resolve_stream = lambda url, quality="best": ["http://mock/stream"]
+        live.resolve_stream = lambda url, quality="best", cfg=None: ["http://mock/stream"]
         live.subprocess.Popen = FakeRecorder
         live.audio_envelope = lambda part, cfg_: ([0.0, 1.0], [-5.0, -5.0])
         live._concat = fake_concat

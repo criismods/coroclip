@@ -58,6 +58,42 @@ class LLMError(RuntimeError):
     """Error controlado de un motor (red, HTTP, modelo o formato)."""
 
 
+class _TotalTimeout(LLMError):
+    """La llamada supero el plazo TOTAL (no el timeout por lectura de socket)."""
+
+
+# Pausa corta tras agotar el tiempo total: el proveedor puede estar lento por
+# un pico, no roto; se reintenta pronto en vez de quedar fuera 15 minutos.
+_TOTAL_TIMEOUT_COOLDOWN_S = 90.0
+
+
+def _call_with_deadline(fn, total_timeout: float, label: str):
+    """Ejecuta fn() en un hilo daemon con un plazo TOTAL de pared.
+
+    urlopen(timeout=...) corta cada lectura de socket, no la llamada completa:
+    un proveedor que responde lento pero continuo (p.ej. openrouter/free) podia
+    tardar minutos y frenar la cola. Este wrapper abandona la llamada si supera
+    total_timeout y lanza _TotalTimeout para que el pool aplique una pausa corta
+    y salte al siguiente. El hilo abandonado es daemon: no frena el cierre.
+    """
+    result: dict = {}
+
+    def worker():
+        try:
+            result["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001 - se re-lanza en el hilo principal
+            result["error"] = exc
+
+    thread = threading.Thread(target=worker, daemon=True, name=f"llm-{label}")
+    thread.start()
+    thread.join(total_timeout)
+    if thread.is_alive():
+        raise _TotalTimeout(f"tiempo total agotado ({total_timeout:.0f}s)")
+    if "error" in result:
+        raise result["error"]
+    return result.get("value")
+
+
 # --------------------------------------------------------------------------
 # Lectura de configuracion
 # --------------------------------------------------------------------------
@@ -1182,6 +1218,7 @@ def _call_pool(system: str, user: str, cfg, *, expect_json: bool = False,
     if not pool.get("enabled", True):
         return None
     timeout = _pool_float(pool, "timeout", 25)
+    total_timeout = _pool_float(pool, "total_timeout", 30)
     cooldown_s = _pool_float(pool, "cooldown_minutes", 15) * 60
     daily_s = _pool_float(pool, "daily_cooldown_minutes", 60) * 60
     long_threshold = _pool_float(pool, "long_context_tokens", 6000)
@@ -1227,14 +1264,24 @@ def _call_pool(system: str, user: str, cfg, *, expect_json: bool = False,
         pid = p["id"]
         started = time.monotonic()
         try:
-            text = _chat_pool_provider(
-                p, system, user,
-                temperature=temperature, max_tokens=max_tokens, timeout=timeout,
+            text = _call_with_deadline(
+                lambda p=p: _chat_pool_provider(
+                    p, system, user,
+                    temperature=temperature, max_tokens=max_tokens, timeout=timeout,
+                ),
+                total_timeout, f"pool-{pid}",
             )
         except _PoolHTTPError as exc:
             _POOL_STATE.mark_fail(pid, str(exc))
             errors.append(f"{pid}: {exc}")
             _pool_handle_http_error(pid, exc, cooldown_s, daily_s, log)
+            continue
+        except _TotalTimeout as exc:
+            # Plazo total agotado: pausa corta (no 15 min) y siguiente proveedor.
+            _POOL_STATE.mark_fail(pid, str(exc))
+            _POOL_STATE.cooldown(pid, _TOTAL_TIMEOUT_COOLDOWN_S, f"tiempo total: {exc}")
+            errors.append(f"{pid}: {exc}")
+            log(f"[llm] {pid} supero el tiempo total; pausa corta y sigo con otro")
             continue
         except LLMError as exc:
             # Proteccion 4: timeout corto o error de red -> pausa y siguiente.
@@ -1277,6 +1324,7 @@ def _call_pool_vision(system: str, user_content: list, cfg, *,
     if not pool.get("enabled", True):
         return None
     timeout = _pool_float(pool, "timeout", 25)
+    vision_total_timeout = _pool_float(pool, "vision_total_timeout", 45)
     cooldown_s = _pool_float(pool, "cooldown_minutes", 15) * 60
     daily_s = _pool_float(pool, "daily_cooldown_minutes", 60) * 60
     strategy = "cascade" if str(pool.get("strategy") or "").strip().lower() == "cascade" else "round_robin"
@@ -1322,15 +1370,24 @@ def _call_pool_vision(system: str, user_content: list, cfg, *,
         if max_tokens:
             payload["max_tokens"] = int(max_tokens)
         try:
-            data = _pool_post_json(
-                f"{p['base_url']}/chat/completions", payload,
-                _pool_headers(p, p["api_key"]), timeout,
+            data = _call_with_deadline(
+                lambda p=p, payload=payload: _pool_post_json(
+                    f"{p['base_url']}/chat/completions", payload,
+                    _pool_headers(p, p["api_key"]), timeout,
+                ),
+                vision_total_timeout, f"vision-{pid}",
             )
             text = _content_text(data)
         except _PoolHTTPError as exc:
             _POOL_STATE.mark_fail(pid, str(exc))
             errors.append(f"{pid}: {exc}")
             _pool_handle_http_error(pid, exc, cooldown_s, daily_s, log)
+            continue
+        except _TotalTimeout as exc:
+            _POOL_STATE.mark_fail(pid, str(exc))
+            _POOL_STATE.cooldown(pid, _TOTAL_TIMEOUT_COOLDOWN_S, f"tiempo total: {exc}")
+            errors.append(f"{pid}: {exc}")
+            log(f"[llm-vision] {pid} supero el tiempo total; pausa corta y sigo con otro")
             continue
         except LLMError as exc:
             _POOL_STATE.mark_fail(pid, str(exc))

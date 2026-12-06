@@ -486,6 +486,11 @@
   }
   .modalHead .x:hover{color:#fff;border-color:rgba(255,255,255,.28);background:#1b2336}
   .player{width:100%;max-height:70vh;border-radius:14px;background:#000;display:block;border:1px solid var(--border)}
+  .playerError{
+    width:100%;min-height:180px;display:grid;place-items:center;text-align:center;
+    padding:24px;border-radius:14px;background:#0b0f1a;border:1px solid var(--border);
+    color:var(--muted);font-size:13.5px;font-weight:500;line-height:1.5;
+  }
 
   /* ---------- Toast ---------- */
   #toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:80}
@@ -2401,6 +2406,15 @@ async function refreshClips(){
   }catch(e){ /* silencioso */ }
 }
 
+/* Portada rota (404 o archivo movido): placeholder limpio en el mismo lugar,
+   sin romper el layout de la tarjeta. No agrega IDs nuevos. */
+function coverFallback(img){
+  const ph=document.createElement("div");
+  ph.style.cssText="height:100%;display:grid;place-items:center;color:#39435a";
+  ph.textContent="sin portada";
+  img.replaceWith(ph);
+}
+
 function renderClips(){
   const q=($("search").value||"").toLowerCase().trim();
   const list=S.clips.filter(c=>!q || `${c.title} ${c.source} ${c.id}`.toLowerCase().includes(q));
@@ -2409,7 +2423,7 @@ function renderClips(){
   grid.innerHTML=list.map(c=>`
     <article class="clipCard" data-id="${esc(c.id)}">
       <div class="cover">
-        ${c.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(c.id))}" alt="">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        ${c.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(c.id))}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
         <span class="dur">${fmtDur(c.duration)}</span>
         <button class="play" data-act="play" title="Reproducir">▶</button>
       </div>
@@ -2670,11 +2684,32 @@ $("btnWmSave").addEventListener("click",async ()=>{
 });
 
 /* ---------------- Player ---------------- */
+function playerErrorClear(){
+  const v=$("playerVideo");
+  v.hidden=false;
+  const box=v.parentNode.querySelector(".playerError");
+  if(box) box.remove();
+}
+function playerErrorShow(){
+  const v=$("playerVideo");
+  if(!v.getAttribute("src")) return;  // limpieza al cerrar (sin src): no es un fallo real
+  v.hidden=true;
+  let box=v.parentNode.querySelector(".playerError");
+  if(!box){
+    box=document.createElement("div");
+    box.className="playerError";
+    v.insertAdjacentElement("afterend",box);
+  }
+  box.textContent="No se pudo cargar el video. Puede que el archivo se haya movido o borrado, o que la carpeta del proyecto haya cambiado de nombre. Revisá la carpeta del clip o volvé a generarlo.";
+}
+$("playerVideo").addEventListener("error",playerErrorShow);
+$("playerVideo").addEventListener("loadeddata",playerErrorClear);
 function openPlayer(clip){
   if(!clip) return;
   $("playerTitle").textContent=clip.title||"Clip";
   $("playerMeta").textContent=`${fmtDur(clip.duration)} · score ${Number(clip.score||0).toFixed(2)} · ${clip.id}`;
   const v=$("playerVideo");
+  playerErrorClear();
   v.src=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}`);
   $("playerDownload").href=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}?download=1`);
   $("playerFolder").onclick=()=>openThing({kind:"clip",clip_id:clip.id});
@@ -2783,7 +2818,7 @@ function feedCardHTML(clip){
   return `
     <article class="clipCard" data-id="${esc(clip.id)}">
       <div class="cover">
-        ${clip.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(clip.id))}" alt="">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        ${clip.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(clip.id))}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
         <span class="dur">${fmtDur(clip.duration)}</span>
         <button class="play" data-act="play" title="Reproducir">▶</button>
       </div>

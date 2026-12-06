@@ -10,6 +10,7 @@ from . import transcribe
 from .analyze import audio_envelope
 from .media import ffmpeg
 from .pipeline import process_video, voiceless_window
+from .sources import cookie_args, cookie_opts, cookies_file, js_runtime_args, js_runtime_opts, translate_yt_error
 from .util import clamp, ensure_dir, percentile, run
 
 # Techo del umbral adaptativo: por mas alto que suba el percentil, nunca
@@ -26,15 +27,40 @@ def _live_threshold(scores: list, floor: float, margin: float) -> float:
     return min(value, THRESHOLD_CAP)
 
 
-def resolve_stream(url: str, quality: str = "best") -> list:
-    """Devuelve una o dos URLs (video, audio) del directo."""
+def _streamlink_cookies(session, cfg):
+    """Carga data/cookies.txt en la sesion de streamlink (sin loguear contenido)."""
+    if cfg is None:
+        return
+    path = cookies_file(cfg)
+    if path is None:
+        return
+    try:
+        import http.cookiejar
+
+        jar = http.cookiejar.MozillaCookieJar()
+        jar.load(str(path), ignore_discard=True, ignore_expires=True)
+        for cookie in jar:
+            session.http.cookies.set_cookie(cookie)
+    except Exception:  # noqa: BLE001 - las cookies son opcionales
+        pass
+
+
+def resolve_stream(url: str, quality: str = "best", cfg=None, use_cookies: bool = False) -> list:
+    """Devuelve una o dos URLs (video, audio) del directo.
+
+    Cookies solo si `use_cookies=True` (respaldo ante pedido de login): logueado,
+    YouTube exige PO token y no entrega formatos, rompiendo directos que andan
+    bien anonimos.
+    """
     errors = []
+    ck_cfg = cfg if use_cookies else None
 
     # 1) streamlink como libreria (funciona tambien dentro del .exe)
     try:
         from streamlink import Streamlink
 
         session = Streamlink()
+        _streamlink_cookies(session, ck_cfg)
         streams = session.streams(url)
         if streams:
             stream = streams.get(quality) or streams.get("best") or next(iter(streams.values()))
@@ -49,6 +75,9 @@ def resolve_stream(url: str, quality: str = "best") -> list:
         from yt_dlp import YoutubeDL
 
         opts = {"quiet": True, "no_warnings": True, "format": "b[height<=720]/b"}
+        if use_cookies:
+            opts.update(cookie_opts(cfg))
+        opts.update(js_runtime_opts())
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         formats = info.get("requested_formats") or []
@@ -75,7 +104,8 @@ def resolve_stream(url: str, quality: str = "best") -> list:
 
         for fmt in ("b[height<=720]/b", "bv*+ba/b"):
             proc = run(
-                [sys.executable, "-m", "yt_dlp", "-g", "-f", fmt, "--no-warnings", url],
+                [sys.executable, "-m", "yt_dlp", "-g", "-f", fmt, "--no-warnings",
+                 *(cookie_args(cfg) if use_cookies else []), *js_runtime_args(), url],
                 timeout=180,
             )
             if proc.returncode == 0:
@@ -86,7 +116,8 @@ def resolve_stream(url: str, quality: str = "best") -> list:
 
     raise RuntimeError(
         "No pude resolver el directo. Verifica el link o si el streamer esta en vivo.\n"
-        "Si YouTube pide iniciar sesion, exporta las cookies del navegador y usa --cookies.\n"
+        "Si YouTube pide iniciar sesion, exporta las cookies del navegador y guarda "
+        "el archivo como data/cookies.txt dentro del proyecto.\n"
         + "\n".join(errors)
     )
 
@@ -281,7 +312,17 @@ def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None 
             pass
 
     log(f"[..] resolviendo directo: {url}")
-    stream_urls = resolve_stream(url, str(settings.get("quality", "best")))
+    quality = str(settings.get("quality", "best"))
+    try:
+        # Primero SIN cookies: logueado YouTube exige PO token y rompe el directo.
+        stream_urls = resolve_stream(url, quality, cfg)
+    except RuntimeError as exc:
+        # Solo si YouTube pide login se reintenta con las cookies guardadas.
+        if translate_yt_error(str(exc)) and cookies_file(cfg):
+            log("[aviso] YouTube pidio login; reintento el directo con cookies guardadas")
+            stream_urls = resolve_stream(url, quality, cfg, use_cookies=True)
+        else:
+            raise
     log(f"[ok] stream resuelto ({len(stream_urls)} pista/s), empiezo a grabar en segmentos")
 
     recorder_log = open(session / "ffmpeg.log", "w", encoding="utf-8")
@@ -318,6 +359,9 @@ def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None 
     last_trigger = time.time()
     started = time.time()
     fallback = float(settings.get("fallback_seconds", 120))
+    fallback_floor = float(settings.get("fallback_floor", 0.35))
+    mudo_warned = False
+    low_streak = 0
 
     try:
         while True:
@@ -343,6 +387,17 @@ def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None 
                     best_since = (score, index)
                 log(f"[live] {part.name}  score={score:.2f}  umbral={threshold:.2f}")
 
+                # Aviso unico de "directo mudo": si el score se mantiene bajo el
+                # piso durante un periodo de respaldo entero, el stream esta en
+                # silencio o solo musica. Se registra una sola vez por sesion.
+                if score < fallback_floor:
+                    low_streak += 1
+                else:
+                    low_streak = 0
+                if not mudo_warned and low_streak > 0 and low_streak * seg >= fallback:
+                    log("[aviso] el directo esta en silencio o solo musica; esperando voz para generar clips")
+                    mudo_warned = True
+
                 now = time.time()
                 cooled = (now - last_trigger) >= cooldown
                 is_peak = score >= threshold and cooled
@@ -350,6 +405,7 @@ def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None 
                     not is_peak
                     and cooled
                     and best_since is not None
+                    and best_since[0] >= fallback_floor
                     and (now - last_trigger) >= fallback
                 )
                 if not (is_peak or is_fallback):

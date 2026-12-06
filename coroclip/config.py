@@ -16,6 +16,11 @@ DEFAULTS = {
         "data_dir": "data",
         "keep_temp": False,
     },
+    "sources": {
+        # Cookies para YouTube cuando pide iniciar sesion. data/cookies.txt
+        # (si existe) tiene prioridad; si no, se puede usar un navegador.
+        "cookies_from_browser": "",   # ej. "firefox" | "chrome" | "edge" (opcional)
+    },
     "analysis": {
         "clip_min": 18,
         "clip_max": 55,
@@ -108,6 +113,8 @@ DEFAULTS = {
             "enabled": True,
             "strategy": "round_robin",     # round_robin (se turnan) | cascade (orden fijo)
             "timeout": 25,                 # timeout corto por proveedor (segundos)
+            "total_timeout": 30,           # plazo TOTAL por llamada de texto (pared)
+            "vision_total_timeout": 45,    # plazo TOTAL por llamada de Vision IA (pared)
             "cooldown_minutes": 15,        # pausa ante HTTP 429 o 5xx
             "daily_cooldown_minutes": 60,  # pausa si el mensaje indica limite diario
             "long_context_tokens": 6000,   # umbral (chars / 4) para ventana grande
@@ -234,6 +241,7 @@ DEFAULTS = {
         "max_clips": 20,
         "keep_minutes": 12,
         "fallback_seconds": 120,
+        "fallback_floor": 0.35,   # piso de score para el corte de respaldo (evita cortar silencio)
         "quality": "best",
     },
 }

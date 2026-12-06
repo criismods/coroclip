@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from .util import ensure_dir
+from .util import ensure_dir, rebase_under_home
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS clips (
@@ -44,13 +44,15 @@ MIGRATIONS = {
 
 
 class State:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, home: Path | None = None):
         self.path = Path(path)
         ensure_dir(self.path.parent)
         self.conn = sqlite3.connect(str(self.path))
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self._migrate()
+        if home is not None:
+            self.rebase_paths(home)
         self.conn.commit()
 
     def _migrate(self):
@@ -58,6 +60,41 @@ class State:
         for column, definition in MIGRATIONS.items():
             if column not in existing:
                 self.conn.execute(f"ALTER TABLE clips ADD COLUMN {column} {definition}")
+
+    def rebase_paths(self, home: Path) -> int:
+        """Migra rutas absolutas viejas (path/cover/source) a la raiz actual.
+
+        Pensado para el renombre de la carpeta del proyecto (viralcut ->
+        coroclip). Solo actualiza una ruta cuando el archivo viejo ya no existe
+        pero el nuevo SI existe bajo `home`; las rutas externas o los archivos
+        perdidos (p.ej. ventanas de directo ya limpiadas) no se tocan.
+
+        Antes de escribir nada crea un respaldo unico `state.db.bak` con la API
+        de backup de SQLite (consistente aunque haya transacciones abiertas).
+        Devuelve la cantidad de rutas actualizadas.
+        """
+        home = Path(home)
+        rows = self.conn.execute("SELECT id, path, cover, source FROM clips").fetchall()
+        updates = []
+        for row in rows:
+            for column in ("path", "cover", "source"):
+                new = rebase_under_home(row[column], home)
+                if new is not None:
+                    updates.append((column, str(new), row["id"]))
+        if not updates:
+            return 0
+        backup = self.path.parent / (self.path.name + ".bak")
+        if not backup.exists():
+            self.conn.commit()
+            dest = sqlite3.connect(str(backup))
+            try:
+                self.conn.backup(dest)
+            finally:
+                dest.close()
+        for column, value, clip_id in updates:
+            self.conn.execute(f"UPDATE clips SET {column}=? WHERE id=?", (value, clip_id))
+        self.conn.commit()
+        return len(updates)
 
     def close(self):
         self.conn.close()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,32 +16,150 @@ VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
+# --------------------------------------------------------------------------
+# Cookies y runtime JS para yt-dlp (YouTube a veces pide iniciar sesion)
+# --------------------------------------------------------------------------
+
+def cookies_file(cfg) -> Path | None:
+    """Ruta de `data/cookies.txt` si existe y no esta vacio; si no, None.
+
+    Nunca se lee ni se registra el contenido: solo se usa la ruta para que
+    yt-dlp/streamlink la carguen.
+    """
+    try:
+        path = Path(cfg.data) / "cookies.txt"
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+    except (OSError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def cookies_from_browser(cfg) -> str:
+    """Navegador configurado en [sources] cookies_from_browser (opcional)."""
+    section = getattr(cfg, "sources", None) or {}
+    if not isinstance(section, dict):
+        return ""
+    return str(section.get("cookies_from_browser") or "").strip()
+
+
+def cookie_opts(cfg) -> dict:
+    """Parametros de YoutubeDL para cookies: archivo primero, navegador despues."""
+    path = cookies_file(cfg)
+    if path is not None:
+        return {"cookiefile": str(path)}
+    browser = cookies_from_browser(cfg)
+    if browser:
+        return {"cookiesfrombrowser": (browser,)}
+    return {}
+
+
+def cookie_args(cfg) -> list:
+    """Flags equivalentes a cookie_opts para yt-dlp por linea de comandos."""
+    opts = cookie_opts(cfg)
+    if "cookiefile" in opts:
+        return ["--cookies", opts["cookiefile"]]
+    if "cookiesfrombrowser" in opts:
+        return ["--cookies-from-browser", opts["cookiesfrombrowser"][0]]
+    return []
+
+
+def js_runtime_args() -> list:
+    """Runtime JS para yt-dlp (EJS): deno ya es el default; si no esta, node.
+
+    Sin ninguno devuelve [] (yt-dlp avisa pero sigue). No instala nada.
+    """
+    if shutil.which("deno"):
+        return []
+    if shutil.which("node"):
+        return ["--js-runtimes", "node"]
+    return []
+
+
+def js_runtime_opts() -> dict:
+    """Version para la API de Python de yt-dlp: dict {runtime: {config}}.
+
+    Ojo: el CLI usa `--js-runtimes node` (lista), pero YoutubeDL(opts) exige
+    un diccionario; una lista lanza "Invalid js_runtimes format". deno ya es
+    el default: si esta, no se toca nada. Si solo hay node, se habilita con
+    la ruta detectada por shutil.which.
+    """
+    if shutil.which("deno"):
+        return {}
+    node = shutil.which("node")
+    if node:
+        return {"js_runtimes": {"node": {"path": node}}}
+    return {}
+
+
+# Marcas de los bloqueos de login / anti-bots de YouTube.
+_LOGIN_MARKERS = (
+    "sign in to confirm", "not a bot", "confirm you're not a bot",
+    "sign in required", "login required", "cookies-from-browser", "use --cookies",
+)
+
+
+def translate_yt_error(text: str) -> str:
+    """Mensaje claro en espanol para el bloqueo anti-bots; "" si no aplica."""
+    low = str(text or "").lower()
+    if any(marker in low for marker in _LOGIN_MARKERS):
+        return (
+            "YouTube pidio iniciar sesion para este video (bloqueo anti-bots). "
+            "Solucion: entra a youtube.com con tu cuenta en el navegador, exporta "
+            "las cookies con la extension 'Get cookies.txt LOCALLY' y guarda el "
+            "archivo como data/cookies.txt dentro del proyecto. CoroClip lo usa "
+            "solo; despues reintentá."
+        )
+    return ""
+
+
+def _needs_login(text: str) -> bool:
+    """True si el error de yt-dlp es un bloqueo de login/anti-bots de YouTube."""
+    low = str(text or "").lower()
+    return any(marker in low for marker in _LOGIN_MARKERS)
+
+
 def preview_url(url: str, cfg, *, timeout: int = 18) -> dict:
     """Metadatos de un link SIN descargar nada (Visor 1.0).
 
     Ejecuta `yt-dlp --dump-single-json --no-download --no-playlist` y devuelve
-    un dict normalizado y seguro para la interfaz. `cfg` se reserva para
-    opciones futuras (cookies, etc.). Los errores se traducen a mensajes
-    cortos en español: nunca se vuelcan trazas internas al cliente.
+    un dict normalizado y seguro para la interfaz. Los errores se traducen a
+    mensajes cortos en español: nunca se vuelcan trazas internas al cliente.
+
+    Cookies: se intenta PRIMERO sin cookies (logueado, YouTube exige un PO
+    token y no entrega formatos, rompiendo videos que andan bien anonimos).
+    Solo si YouTube pide login se reintenta con data/cookies.txt.
     """
     text = str(url or "").strip()
     if not text.lower().startswith(("http://", "https://")):
         raise ValueError("La URL tiene que empezar con http:// o https://")
 
-    cmd = [
-        sys.executable, "-m", "yt_dlp",
-        "--dump-single-json", "--no-download", "--no-playlist",
-        "--socket-timeout", "10",
-        "--", text,  # el "--" evita que la URL se interprete como flags
-    ]
-    try:
-        proc = run(cmd, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("La consulta al link tardo demasiado. Proba de nuevo.") from exc
-    except OSError as exc:
-        raise RuntimeError("No pude ejecutar yt-dlp para consultar el link.") from exc
+    def _cmd(use_cookies: bool) -> list:
+        base = [
+            sys.executable, "-m", "yt_dlp",
+            "--dump-single-json", "--no-download", "--no-playlist",
+            "--socket-timeout", "10",
+            *js_runtime_args(),
+        ]
+        if use_cookies:
+            base += cookie_args(cfg)
+        base += ["--", text]  # el "--" evita que la URL se interprete como flags
+        return base
+
+    def _run(cmd):
+        try:
+            return run(cmd, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("La consulta al link tardo demasiado. Proba de nuevo.") from exc
+        except OSError as exc:
+            raise RuntimeError("No pude ejecutar yt-dlp para consultar el link.") from exc
+
+    proc = _run(_cmd(False))
+    if proc.returncode != 0 and _needs_login(proc.stderr) and cookie_args(cfg):
+        proc = _run(_cmd(True))
     if proc.returncode != 0:
-        raise RuntimeError("No pude consultar el link. Verifica que sea valido y publico.")
+        friendly = translate_yt_error(proc.stderr)
+        raise RuntimeError(friendly or "No pude consultar el link. Verifica que sea valido y publico.")
     try:
         data = json.loads(proc.stdout or "{}")
     except ValueError as exc:
@@ -98,6 +217,31 @@ def _newest(outdir: Path, video_id: str = "") -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime)
 
 
+def _download_opts(cfg, template: str, hook=None) -> dict:
+    """Opciones reales de YoutubeDL para la descarga (sin cookies por defecto).
+
+    Separado de download() para poder probarlas offline: yt_dlp.YoutubeDL(opts)
+    valida js_runtimes en el constructor (dict {runtime: {config}}, nunca lista).
+    """
+    opts = {
+        "outtmpl": template,
+        "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+        "merge_output_format": "mp4",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+    }
+    if hook is not None:
+        opts["progress_hooks"] = [hook]
+    opts.update(js_runtime_opts())
+    try:
+        opts["ffmpeg_location"] = str(Path(ffmpeg(cfg)).parent)
+    except Exception:  # noqa: BLE001 - sin ffmpeg yt-dlp intenta igual
+        pass
+    return opts
+
+
 def download(url: str, cfg, log=print) -> Path:
     outdir = ensure_dir(Path(cfg.data) / "downloads")
     template = str(outdir / "%(title).70s-%(id)s.%(ext)s")
@@ -122,27 +266,27 @@ def download(url: str, cfg, log=print) -> Path:
             elif data.get("status") == "finished":
                 log("[ok] descarga completa, uniendo pistas...")
 
-        opts = {
-            "outtmpl": template,
-            "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
-            "merge_output_format": "mp4",
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "noprogress": True,
-            "progress_hooks": [hook],
-        }
-        try:
-            opts["ffmpeg_location"] = str(Path(ffmpeg(cfg)).parent)
-        except Exception:  # noqa: BLE001 - sin ffmpeg yt-dlp intenta igual
-            pass
+        opts = _download_opts(cfg, template, hook)
 
         log(f"[..] descargando {url}")
+        # Cookies solo como respaldo: logueado, YouTube exige PO token y rompe
+        # videos que andan bien anonimos. Se reintenta con cookies SOLO si pide login.
+        cookie_extra = cookie_opts(cfg)
         try:
             with YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
         except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"yt-dlp fallo:\n{exc}") from exc
+            if cookie_extra and _needs_login(str(exc)):
+                log("[aviso] YouTube pidio login; reintento con cookies guardadas")
+                try:
+                    with YoutubeDL({**opts, **cookie_extra}) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                except Exception as exc2:  # noqa: BLE001
+                    friendly = translate_yt_error(str(exc2))
+                    raise RuntimeError(friendly or f"yt-dlp fallo:\n{exc2}") from exc2
+            else:
+                friendly = translate_yt_error(str(exc))
+                raise RuntimeError(friendly or f"yt-dlp fallo:\n{exc}") from exc
 
         found = _newest(outdir, str((info or {}).get("id") or ""))
         if found:
@@ -158,6 +302,7 @@ def download(url: str, cfg, log=print) -> Path:
         "--merge-output-format", "mp4",
         "--print", "after_move:filepath",
         "-o", template,
+        *js_runtime_args(),
         url,
     ]
     try:
@@ -166,8 +311,12 @@ def download(url: str, cfg, log=print) -> Path:
         pass
     log(f"[..] descargando {url}")
     proc = run(cmd, timeout=10800)
+    if proc.returncode != 0 and _needs_login(proc.stderr) and cookie_args(cfg):
+        log("[aviso] YouTube pidio login; reintento con cookies guardadas")
+        proc = run(cmd[:-1] + cookie_args(cfg) + [cmd[-1]], timeout=10800)
     if proc.returncode != 0:
-        raise RuntimeError(f"yt-dlp fallo:\n{(proc.stderr or '')[-2000:]}")
+        friendly = translate_yt_error(proc.stderr)
+        raise RuntimeError(friendly or f"yt-dlp fallo:\n{(proc.stderr or '')[-2000:]}")
 
     for line in reversed((proc.stdout or "").splitlines()):
         candidate = Path(line.strip())

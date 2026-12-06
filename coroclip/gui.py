@@ -464,7 +464,7 @@ class Hub:
         clip = load_clip(self.cfg, str(payload.get("clip_id") or ""))
         if not clip:
             raise RuntimeError("No encontre el clip.")
-        state = State(Path(self.cfg.data) / "state.db")
+        state = State(Path(self.cfg.data) / "state.db", home=self.cfg.home)
         try:
             return publish_clip(
                 clip, self.cfg,
@@ -1584,7 +1584,7 @@ def make_handler(hub: Hub, index_html: str):
             if include_cover_frame is None:
                 include_cover_frame = hub.cfg.publish.get("include_cover_frame", True)
             include_cover_frame = bool(include_cover_frame)
-            state = State(Path(hub.cfg.data) / "state.db")
+            state = State(Path(hub.cfg.data) / "state.db", home=hub.cfg.home)
             try:
                 result = publish_clip(
                     clip, hub.cfg, platforms=platforms, mode=mode, state=state,

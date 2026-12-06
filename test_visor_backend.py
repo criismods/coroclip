@@ -415,7 +415,7 @@ def test_watch_wiring(home: Path, cfg):
             pass
 
     try:
-        live.resolve_stream = lambda url, quality="best": ["http://fake/stream"]
+        live.resolve_stream = lambda url, quality="best", cfg=None: ["http://fake/stream"]
         live.subprocess.Popen = lambda *a, **k: FakeRecorder()
         captured: list = []
         stop = threading.Event()

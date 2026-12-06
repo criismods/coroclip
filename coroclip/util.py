@@ -77,6 +77,43 @@ def file_hash(path: Path, extra: str = "") -> str:
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
 
 
+def rebase_under_home(value, home) -> Path | None:
+    """Reubica una ruta absoluta vieja bajo la raiz actual del proyecto.
+
+    Pensada para el renombre de la carpeta del proyecto (ej. viralcut ->
+    coroclip): busca el ultimo componente "output" o "data" de la ruta vieja
+    y arma la misma ruta relativa bajo `home`. Devuelve la ruta nueva SOLO si
+    el archivo existe realmente ahi y el viejo ya no existe; en cualquier otro
+    caso devuelve None (rutas externas o archivos perdidos no se tocan).
+    """
+    text = str(value or "").strip()
+    if not text or home is None:
+        return None
+    old = Path(text)
+    if not old.is_absolute():
+        return None
+    try:
+        if old.exists():
+            return None  # la ruta vieja sigue viva: no se toca
+        root = Path(home).resolve()
+        if old.is_relative_to(root):
+            return None  # ya esta bajo la raiz actual: el archivo falta de verdad
+        parts = old.parts
+        anchor = None
+        for index in range(len(parts) - 1, -1, -1):
+            if parts[index].lower() in ("output", "data"):
+                anchor = index
+                break
+        if anchor is None:
+            return None
+        candidate = root.joinpath(*parts[anchor:])
+        if candidate.is_file():
+            return candidate
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def read_json(path: Path, default=None):
     try:
         with open(path, "r", encoding="utf-8") as fh:

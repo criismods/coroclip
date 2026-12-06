@@ -115,7 +115,7 @@ def process_video(
     for candidate in candidates:
         log(f"     {candidate}  ({analyze.describe(candidate)})")
 
-    state = State(Path(cfg.data) / "state.db")
+    state = State(Path(cfg.data) / "state.db", home=cfg.home)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     produced = []
 
@@ -424,7 +424,7 @@ def process_summary(source, cfg, *, mode=None, platforms=None, target_duration=N
         "kind": "summary",
     }
 
-    state = State(Path(cfg.data) / "state.db")
+    state = State(Path(cfg.data) / "state.db", home=cfg.home)
     try:
         state.add_clip(
             clip_id, source, 0.0, total_duration, 1.0, video_path, cover,

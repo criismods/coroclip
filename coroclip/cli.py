@@ -183,7 +183,7 @@ def _run_pipeline(source: Path, cfg, args):
 
 
 def _list_clips(cfg, limit: int):
-    state = State(Path(cfg.data) / "state.db")
+    state = State(Path(cfg.data) / "state.db", home=cfg.home)
     try:
         rows = state.list_clips(limit)
     finally:
@@ -242,7 +242,7 @@ def main(argv=None) -> int:
             print(f"No encontre el clip '{args.clip}'. Usa: python -m coroclip list")
             return 2
         platforms = _apply(cfg, args)
-        state = State(Path(cfg.data) / "state.db")
+        state = State(Path(cfg.data) / "state.db", home=cfg.home)
         try:
             publish_clip(
                 clip, cfg, platforms=platforms, mode=args.mode, state=state,
