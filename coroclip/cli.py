@@ -41,6 +41,8 @@ def _clip_args(parser: argparse.ArgumentParser):
                         help="no insertar la portada como frame 0 al subir a TikTok")
     parser.add_argument("--no-subs", action="store_true", help="no quemar subtitulos")
     parser.add_argument("--hook", action="store_true", help="mostrar el gancho como texto al inicio")
+    parser.add_argument("--vision", action="store_true",
+                        help="analisis visual de fotogramas con IA (requiere modelo con vision)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,6 +92,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="no insertar la portada como frame 0 al subir a TikTok")
     live_cmd.add_argument("--no-subs", action="store_true")
     live_cmd.add_argument("--hook", action="store_true")
+    live_cmd.add_argument("--vision", action="store_true",
+                          help="analisis visual de fotogramas con IA (requiere modelo con vision)")
 
     summary_cmd = sub.add_parser("summary", help="resumen narrado con locutor IA (archivo local o URL)")
     summary_cmd.add_argument("source")
@@ -150,6 +154,8 @@ def _apply(cfg, args):
         cfg.render["subtitles"] = False
     if getattr(args, "hook", False):
         cfg.render["hook"] = True
+    if getattr(args, "vision", False):
+        cfg.analysis["vision_enabled"] = True
     if getattr(args, "mode", None):
         cfg.publish["mode"] = args.mode
     if getattr(args, "visibility", None):

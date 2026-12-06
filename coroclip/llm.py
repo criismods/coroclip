@@ -121,6 +121,7 @@ def status(cfg) -> dict:
         "mode": str(root.get("mode") or "auto"),
         "priority": str(root.get("priority") or "cloud"),
         "timeout": _timeout(cfg, {}),
+        "vision_available": has_vision_provider(cfg),
         "cloud": {
             "preset": str(cloud.get("preset") or "custom"),
             "base_url": _base_url(cloud, "cloud"),
@@ -226,6 +227,80 @@ def is_available(cfg) -> bool:
             continue
         if provider["model"] or name == "local":  # local puede autodetectar
             return True
+    return False
+
+
+# --------------------------------------------------------------------------
+# Vision (Visor IA): que proveedores/modelos pueden analizar imagenes
+# --------------------------------------------------------------------------
+
+# Modelo de vision de Cloudflare Workers AI: se usa cuando el modelo principal
+# configurado es solo-texto (sin penalizar su estado en el pool).
+CF_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct"
+
+# Marcadores de modelos multimodales (nube y local).
+_VISION_MODEL_MARKERS = (
+    "gemini", "gpt-4o", "gpt-4.1", "gpt-4-turbo", "claude-3", "claude-4",
+    "pixtral", "gemma-3", "gemma3", "llava", "minicpm", "vision", "-vl",
+    "qwen-vl", "llama-4",
+)
+# Modelos conocidamente solo-texto: se omiten SIN cooldown ni penalizacion.
+_TEXT_ONLY_MARKERS = ("gpt-oss", "deepseek-r1", "llama-3.3", "llama-3.1")
+# Indicadores amplios para IA local (Ollama/LM Studio).
+_LOCAL_VISION_MARKERS = ("vl", "vision", "llava", "minicpm", "gemma3", "gemma-3")
+
+
+def is_vision_capable(provider_name: str, model_name: str) -> bool:
+    """True si el proveedor/modelo puede analizar imagenes (multimodal).
+
+    Los modelos solo-texto (llama-3.3-70b, gpt-oss, deepseek-r1, etc.) se
+    reconocen y se omiten: nunca se les aplica cooldown por no tener vision.
+    """
+    provider = str(provider_name or "").strip().lower()
+    model = str(model_name or "").strip().lower()
+    if not model:
+        return False
+    if any(marker in model for marker in _TEXT_ONLY_MARKERS):
+        return False
+    if provider == "local":
+        return any(marker in model for marker in _LOCAL_VISION_MARKERS)
+    return any(marker in model for marker in _VISION_MODEL_MARKERS)
+
+
+def has_vision_provider(cfg) -> bool:
+    """True si hay al menos un proveedor de vision configurado y utilizable.
+
+    Es un chequeo de capacidad (no mira cooldowns transitorios): lo usan
+    /api/info, doctor y la puerta de entrada de vision.analyze_clip_visuals.
+    """
+    for name in _route(cfg):
+        if name == "pool":
+            pool = _pool_section(cfg)
+            if not pool.get("enabled", True):
+                continue
+            for p in _pool_providers(cfg):
+                if not p["enabled"]:
+                    continue
+                if not (_pool_key(p) and _pool_url(p) and p["model"]):
+                    continue
+                # Cloudflare siempre puede: si su modelo es solo-texto se
+                # sustituye por CF_VISION_MODEL al pedir vision.
+                if is_vision_capable(p["id"], p["model"]) or p["id"] == "cloudflare":
+                    return True
+            continue
+        provider = _provider(cfg, name)
+        if not provider["base_url"]:
+            continue
+        if name == "cloud" and not provider["api_key"]:
+            continue
+        if provider["model"]:
+            if is_vision_capable(provider.get("preset") or name, provider["model"]):
+                return True
+        elif name == "local":
+            # Sin modelo elegido: se autodetecta si hay alguno con vision.
+            if any(is_vision_capable("local", m)
+                   for m in list_local_models(provider["base_url"], timeout=2.0)):
+                return True
     return False
 
 
@@ -550,6 +625,109 @@ def chat_json(system_prompt: str, user_prompt: str, cfg, *,
         temperature=temperature, max_tokens=max_tokens, log=log, expect_json=True,
     )
     return parse_json_object(text) if text else None
+
+
+# --------------------------------------------------------------------------
+# Chat multimodal (vision): imagenes base64 + texto, con JSON estricto
+# --------------------------------------------------------------------------
+
+def _vision_user_content(user: str, images_b64: list) -> list:
+    """Contenido OpenAI multimodal: texto + image_url data:image/jpeg;base64."""
+    content = [{"type": "text", "text": str(user or "")}]
+    for b64 in images_b64 or []:
+        text = str(b64 or "").strip()
+        if text:
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:image/jpeg;base64,{text}"},
+            })
+    return content
+
+
+def _chat_provider_vision(provider: dict, system: str, user_content: list, *,
+                          temperature: float, max_tokens, log) -> str:
+    """Igual que _chat_provider pero con contenido multimodal (texto+imagenes)."""
+    if not provider["base_url"]:
+        raise LLMError("falta la base_url")
+    model = provider["model"]
+    if not model and provider["name"] == "local":
+        models = list_local_models(provider["base_url"], timeout=min(5.0, provider["timeout"]))
+        model = next((m for m in models if is_vision_capable("local", m)), "")
+        if model:
+            log(f"[ia] modelo local con vision autodetectado: {model}")
+    if not model:
+        raise LLMError("no hay modelo con vision (y no se pudo autodetectar)")
+    payload = {
+        "model": model,
+        "temperature": float(temperature),
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_content},
+        ],
+    }
+    if max_tokens:
+        payload["max_tokens"] = int(max_tokens)
+    data = _post_json(
+        f"{provider['base_url']}/chat/completions", payload, _headers(provider), provider["timeout"],
+    )
+    return _content_text(data)
+
+
+def chat_vision_json(system: str, user: str, images_b64: list, cfg, *,
+                     temperature: float = 0.35, max_tokens: int = 450, log=print) -> dict | None:
+    """Pide un JSON estricto a un modelo con vision (pool -> cloud/local).
+
+    Reutiliza el cliente HTTP, timeouts, User-Agent y el estado persistente
+    del pool. Los proveedores solo-texto se omiten sin penalizar su estado.
+    Sin proveedor de vision activo (o si todos fallan) devuelve None con un
+    aviso corto: nunca rompe el pipeline.
+    """
+    images = [str(b64 or "").strip() for b64 in (images_b64 or []) if str(b64 or "").strip()]
+    if not images:
+        return None
+    route = _route(cfg)
+    if not route:
+        log("[aviso] vision: la IA esta apagada")
+        return None
+    user_content = _vision_user_content(user, images)
+    errors = []
+    for name in route:
+        if name == "pool":
+            result = _call_pool_vision(
+                system, user_content, cfg,
+                temperature=temperature, max_tokens=max_tokens, log=log,
+            )
+            if result is not None:
+                return result
+            errors.append("pool: sin proveedores de vision disponibles")
+            continue
+        provider = _provider(cfg, name)
+        if not provider["base_url"]:
+            continue
+        if provider["model"] and not is_vision_capable(provider.get("preset") or name, provider["model"]):
+            continue  # motor solo-texto: se omite sin cooldown
+        if name == "cloud" and not provider["api_key"]:
+            continue
+        started = time.monotonic()
+        try:
+            text = _chat_provider_vision(
+                provider, system, user_content,
+                temperature=temperature, max_tokens=max_tokens, log=log,
+            )
+        except LLMError as exc:
+            errors.append(f"{name}: {exc}")
+            log(f"[aviso] vision {name} fallo: {exc}")
+            continue
+        parsed = parse_json_object(text)
+        if parsed:
+            log(f"[llm-vision] ok via {name} ({time.monotonic() - started:.1f}s)")
+            return parsed
+        errors.append(f"{name}: JSON invalido")
+    if errors:
+        log("[aviso] vision IA no disponible -> " + " | ".join(errors))
+    else:
+        log("[aviso] vision: no hay ningun proveedor con vision activo")
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -1084,6 +1262,99 @@ def _call_pool(system: str, user: str, cfg, *, expect_json: bool = False,
 
     if errors:
         log("[aviso] pool IA agotado -> " + " | ".join(errors))
+    return None
+
+
+def _call_pool_vision(system: str, user_content: list, cfg, *,
+                      temperature: float = 0.35, max_tokens: int = 450, log=print) -> dict | None:
+    """Como _call_pool pero multimodal: solo proveedores con vision.
+
+    Los proveedores solo-texto se saltan SIN tocar su estado (ni cooldown ni
+    fail_count). Cloudflare, si esta configurado con cuenta y token, usa su
+    modelo de vision aunque el principal sea solo-texto.
+    """
+    pool = _pool_section(cfg)
+    if not pool.get("enabled", True):
+        return None
+    timeout = _pool_float(pool, "timeout", 25)
+    cooldown_s = _pool_float(pool, "cooldown_minutes", 15) * 60
+    daily_s = _pool_float(pool, "daily_cooldown_minutes", 60) * 60
+    strategy = "cascade" if str(pool.get("strategy") or "").strip().lower() == "cascade" else "round_robin"
+
+    now = time.monotonic()
+    eligible = []
+    for p in _pool_providers(cfg):
+        if not p["enabled"]:
+            continue
+        st = _POOL_STATE.get(p["id"])
+        if st["disabled_for_session"] or now < st["cooldown_until"]:
+            continue
+        key = _pool_key(p)
+        url = _pool_url(p)
+        if not key or not url or not p["model"]:
+            continue
+        model = p["model"]
+        if not is_vision_capable(p["id"], model):
+            if p["id"] == "cloudflare":
+                model = CF_VISION_MODEL  # sustitucion solo para esta llamada
+            else:
+                continue  # solo-texto: omitido sin penalizar su estado
+        eligible.append({**p, "api_key": key, "base_url": url, "model": model})
+    if not eligible:
+        return None
+
+    if strategy == "round_robin" and len(eligible) > 1:
+        start = _POOL_STATE.take_turn(len(eligible))
+        eligible = eligible[start:] + eligible[:start]
+
+    errors = []
+    for p in eligible:
+        pid = p["id"]
+        started = time.monotonic()
+        payload = {
+            "model": p["model"],
+            "temperature": float(temperature),
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_content},
+            ],
+        }
+        if max_tokens:
+            payload["max_tokens"] = int(max_tokens)
+        try:
+            data = _pool_post_json(
+                f"{p['base_url']}/chat/completions", payload,
+                _pool_headers(p, p["api_key"]), timeout,
+            )
+            text = _content_text(data)
+        except _PoolHTTPError as exc:
+            _POOL_STATE.mark_fail(pid, str(exc))
+            errors.append(f"{pid}: {exc}")
+            _pool_handle_http_error(pid, exc, cooldown_s, daily_s, log)
+            continue
+        except LLMError as exc:
+            _POOL_STATE.mark_fail(pid, str(exc))
+            _POOL_STATE.cooldown(pid, cooldown_s, f"red/timeout: {exc}")
+            errors.append(f"{pid}: {exc}")
+            log(f"[llm-vision] {pid} sin respuesta ({exc}); pausa y sigo con otro")
+            continue
+
+        latency_ms = int((time.monotonic() - started) * 1000)
+        parsed = parse_json_object(text)
+        if not parsed:
+            bad = _POOL_STATE.bad_json(pid)
+            _POOL_STATE.mark_fail(pid, "JSON invalido o vacio (vision)")
+            errors.append(f"{pid}: JSON invalido")
+            log(f"[llm-vision] {pid} devolvio JSON invalido ({bad}/3); pruebo otro")
+            if bad >= 3:
+                _POOL_STATE.cooldown(pid, 300, "3 respuestas JSON invalidas seguidas")
+            continue
+        _POOL_STATE.mark_ok(pid, latency_ms)
+        log(f"[llm-vision] ok via {pid} ({latency_ms / 1000:.1f}s)")
+        return parsed
+
+    if errors:
+        log("[aviso] pool de vision agotado -> " + " | ".join(errors))
     return None
 
 

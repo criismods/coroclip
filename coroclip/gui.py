@@ -232,6 +232,7 @@ class Hub:
                 "editorial_presets": resolve_presets(cfg),
                 "editorial_prompt": cfg.analysis.get("editorial_prompt"),
                 "duration_mode": cfg.analysis.get("duration_mode"),
+                "vision_enabled": bool(cfg.analysis.get("vision_enabled", False)),
                 "subtitle_style": cfg.render.get("subtitle_style"),
                 "subtitle_font": cfg.render.get("subtitle_font"),
                 "subtitle_color": cfg.render.get("subtitle_color"),
@@ -644,6 +645,8 @@ def _apply_options(cfg, payload: dict):
         cfg.analysis["editorial_prompt"] = str(payload["prompt"])
     if payload.get("duration_mode"):
         cfg.analysis["duration_mode"] = str(payload["duration_mode"])
+    if payload.get("vision_enabled") is not None:
+        cfg.analysis["vision_enabled"] = bool(payload["vision_enabled"])
     if payload.get("sub_style"):
         cfg.render["subtitle_style"] = str(payload["sub_style"])
     if payload.get("mode"):

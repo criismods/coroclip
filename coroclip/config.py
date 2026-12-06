@@ -38,6 +38,9 @@ DEFAULTS = {
         "asr_device": "cpu",
         "asr_compute": "int8",
         "asr_beam": 1,
+        "vision_enabled": False,   # analisis visual de fotogramas con IA (opcional)
+        "vision_frames": 4,        # fotogramas por clip (2-6)
+        "vision_weight": 0.20,     # peso del visual_score en el score final
         "weights": {
             "energy": 0.40,
             "peak": 0.20,

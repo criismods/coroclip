@@ -37,6 +37,9 @@ speech = true            # usar Whisper para puntuar y subtitular
 asr_model = "small"      # tiny | base | small | medium | large-v3
 asr_device = "cpu"       # "cuda" si tenes GPU NVIDIA
 asr_compute = "int8"     # int8 (CPU) | float16 (GPU)
+vision_enabled = false   # analisis visual de fotogramas con IA (requiere modelo con vision)
+vision_frames = 4        # fotogramas por clip candidato (2-6)
+vision_weight = 0.20     # peso del puntaje visual en el score final (0-1)
 
 [render]
 width = 1080

@@ -277,8 +277,13 @@ def _stamp_watermark(image, cfg):
 # --------------------------------------------------------------------------
 
 def generate_cover(source, start, end, out_path, cfg, *, cover_title="", badge="",
-                   layout=None, segments=None) -> Path:
-    """Genera portada.jpg en 1080x1920 con el estilo configurado."""
+                   layout=None, segments=None, preferred_timestamp=None) -> Path:
+    """Genera portada.jpg en 1080x1920 con el estilo configurado.
+
+    `preferred_timestamp` (Vision IA): si es valido y esta dentro del rango,
+    se usa ese fotograma como base; si falla o es None, se mantiene la
+    eleccion clasica por nitidez (OpenCV Laplacian).
+    """
     out_path = Path(out_path)
     ensure_dir(out_path.parent)
     temp_dir = ensure_dir(out_path.parent / ".tmp")
@@ -292,8 +297,20 @@ def generate_cover(source, start, end, out_path, cfg, *, cover_title="", badge="
         layout = "crop"
     badge = (badge or "").strip() or str(cfg.render.get("cover_badge", "") or "").strip()
 
-    moment, _ = _best_frame(source, float(start), float(end), cfg, temp_dir, lambda *a: None)
-    base_path = _base_frame(source, moment, cfg, layout, temp_dir / "cover_base.jpg")
+    base_path = None
+    if preferred_timestamp is not None:
+        try:
+            preferred = float(preferred_timestamp)
+        except (TypeError, ValueError):
+            preferred = None
+        if preferred is not None and float(start) <= preferred <= float(end):
+            try:
+                base_path = _base_frame(source, preferred, cfg, layout, temp_dir / "cover_base.jpg")
+            except Exception:  # noqa: BLE001 - frame preferido fallido: nitidez clasica
+                base_path = None
+    if base_path is None:
+        moment, _ = _best_frame(source, float(start), float(end), cfg, temp_dir, lambda *a: None)
+        base_path = _base_frame(source, moment, cfg, layout, temp_dir / "cover_base.jpg")
 
     try:
         from PIL import Image, ImageEnhance

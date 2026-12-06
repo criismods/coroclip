@@ -4,11 +4,11 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import analyze, cover as cover_module, metadata, narrator, render, subtitles, transcribe
+from . import analyze, cover as cover_module, metadata, narrator, render, subtitles, transcribe, vision
 from .media import probe
 from .publish import publish_clip
 from .state import State
-from .util import ensure_dir, slugify, write_json
+from .util import clamp, ensure_dir, slugify, write_json
 
 
 def _notify_clip(on_clip, clip: dict, log=print):
@@ -126,16 +126,46 @@ def process_video(
                 break
 
             clip_text = transcribe.text_between(transcript, candidate.start, candidate.end)
+            segments = list(getattr(candidate, "segments", None) or [])
+
+            # Vision IA (opcional): solo sobre candidatos ya seleccionados,
+            # justo antes de metadatos/portada. Sin vision o sin proveedor,
+            # visual queda None y el flujo sigue exactamente igual.
+            visual = None
+            if cfg.analysis.get("vision_enabled", False):
+                visual = vision.analyze_clip_visuals(
+                    source, candidate.start, candidate.end, clip_text, cfg,
+                    segments=segments or None, log=log,
+                )
+            visual_context = ""
+            if visual:
+                visual_context = " ".join(
+                    part for part in (visual.get("scene_summary", ""), visual.get("visual_hook", ""))
+                    if part
+                )
+                log(f"[vision] {visual.get('scene_summary', '')[:90]} "
+                    f"(visual_score={visual.get('visual_score')})")
+
             meta = metadata.build_metadata(
                 clip_text, cfg, source_name=source.name,
                 editorial_preset=str(cfg.analysis.get("editorial_preset", "mixto")),
                 language=effective_language,
+                visual_context=visual_context,
             )
             reason = str(getattr(candidate, "reason", "") or "")
             if reason and not meta.get("summary"):
                 # El motivo editorial sirve como resumen si no hay uno mejor.
                 meta["summary"] = reason
-            segments = list(getattr(candidate, "segments", None) or [])
+
+            # Score final: el visual_score se combina suave segun vision_weight.
+            score = float(candidate.score)
+            if visual:
+                try:
+                    weight = clamp(float(cfg.analysis.get("vision_weight", 0.20)), 0.0, 1.0)
+                except (TypeError, ValueError):
+                    weight = 0.20
+                score = clamp(score * (1.0 - weight) + float(visual["visual_score"]) * weight, 0.0, 1.0)
+
             clip_id = f"{stamp}_{slugify(meta['title'], 36)}_{index:02d}"
             folder = ensure_dir(Path(cfg.out) / "clips" / clip_id)
             video_path = folder / "video.mp4"
@@ -163,12 +193,13 @@ def process_video(
                 cover_title=meta.get("cover_title", ""),
                 layout=str(cfg.render.get("layout", "auto")),
                 segments=segments or None,
+                preferred_timestamp=visual["best_frame_time"] if visual else None,
             )
             payload = metadata.clip_metadata_payload(
                 meta,
                 start=candidate.start,
                 end=candidate.end,
-                score=candidate.score,
+                score=score,
                 source=source.name,
                 clip_id=clip_id,
             )
@@ -176,6 +207,9 @@ def process_video(
             payload["source_language"] = source_language
             payload["output_language"] = effective_language
             payload["segments"] = segments
+            if visual:
+                payload["visual_context"] = visual_context
+                payload["visual_score"] = visual["visual_score"]
             if segments:
                 payload["render_duration"] = analyze.segments_duration(segments)
             # Palabras con timestamps relativos al clip (incluye condensados:
@@ -185,6 +219,8 @@ def process_video(
             ))
             breakdown = analyze.viral_breakdown(getattr(candidate, "reasons", {}) or {})
             if breakdown:
+                if visual:
+                    breakdown["visual"] = visual["visual_score"]
                 payload["viral_breakdown"] = breakdown
             write_json(folder / "metadata.json", payload)
 
@@ -203,12 +239,12 @@ def process_video(
                 "hashtags": meta["hashtags"],
                 "start": candidate.start,
                 "end": candidate.end,
-                "score": candidate.score,
+                "score": score,
                 "source": str(source),
                 "folder": str(folder),
             }
             state.add_clip(
-                clip_id, source, candidate.start, candidate.end, candidate.score,
+                clip_id, source, candidate.start, candidate.end, score,
                 video_path, cover, meta["title"], meta["caption"],
                 summary=meta.get("summary", ""), hashtags=meta.get("hashtags", []),
             )

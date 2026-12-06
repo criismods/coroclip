@@ -118,6 +118,15 @@ def normalize_metadata(data: dict | None) -> dict:
         result["words_file"] = data["words_file"].strip()
     if isinstance(data.get("viral_breakdown"), dict):
         result["viral_breakdown"] = data["viral_breakdown"]
+    # Vision IA: campos opcionales. Los clips viejos no los traen y siguen
+    # cargando igual (no se inventan valores).
+    if isinstance(data.get("visual_context"), str) and data["visual_context"].strip():
+        result["visual_context"] = data["visual_context"].strip()
+    if data.get("visual_score") is not None:
+        try:
+            result["visual_score"] = float(data["visual_score"])
+        except (TypeError, ValueError):
+            pass
     return result
 
 
@@ -238,7 +247,8 @@ def _fallback_cover_title(clip_text: str, editorial_preset: str = "mixto", langu
 
 
 def build_metadata(clip_text: str, cfg, *, source_name: str = "", platform: str = "",
-                   editorial_preset: str = "mixto", language: str = "") -> dict:
+                   editorial_preset: str = "mixto", language: str = "",
+                   visual_context: str = "") -> dict:
     title = ""
     hook = ""
     summary = ""
@@ -250,9 +260,22 @@ def build_metadata(clip_text: str, cfg, *, source_name: str = "", platform: str 
         lang = output_language(cfg)
     lang_name = LANG_NAMES.get(lang, lang)
 
+    # Contexto visual (Vision IA): si existe, guia titulo/gancho/portada para
+    # que sean acordes a lo que realmente pasa en imagen.
+    visual_block = ""
+    visual_text = str(visual_context or "").strip()
+    if visual_text:
+        visual_block = (
+            "CONTEXTO VISUAL (lo que se ve en el clip):\n"
+            f'"""{visual_text[:600]}"""\n'
+            "Tene en cuenta lo que pasa en imagen para el titulo, el gancho, "
+            "la descripcion y el titulo de portada.\n\n"
+        )
+
     prompt = (
         "Este es el texto de un clip de video. Genera material para publicarlo.\n\n"
         f'TEXTO DEL CLIP:\n"""{(clip_text or "")[:4000]}"""\n\n'
+        f"{visual_block}"
         "Devuelve JSON con las claves: titulo (max 70 caracteres, con gancho), "
         "gancho (frase corta de 3-6 palabras para el overlay), "
         "descripcion (1-2 frases), hashtags (lista de 5 sin el simbolo #), "
