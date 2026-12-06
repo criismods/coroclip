@@ -26,12 +26,12 @@ from . import __version__, cover as cover_module, llm, narrator, subtitles
 from .analyze import editorial_presets as resolve_presets
 from .clips import delete_clip, list_clips, load_clip, update_clip_metadata
 from .config import LLM_KEY, llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
-from .live import watch
+from .live import extract_live_frame_jpeg, latest_live_segment, watch
 from .media import find_tool
 from .pipeline import process_summary, process_video
 from .publish import publish_clip
 from .setup import run_setup
-from .sources import download
+from .sources import download, preview_url
 from .state import State
 from .taskqueue import TaskContext, TaskQueue
 from .util import deep_merge, ensure_dir, open_folder, read_json, write_json
@@ -43,6 +43,10 @@ PLATFORMS = ("tiktok", "instagram", "facebook")
 # antes que las ventanas automaticas de un directo.
 PRIORITY_MANUAL = 10
 PRIORITY_LIVE = 0
+
+# Cache del fotograma del directo (GET /media/live-frame): un solo ffmpeg
+# cada 2.5 segundos como maximo, aunque la interfaz pida mas seguido.
+LIVE_FRAME_TTL = 2.5
 
 
 # --------------------------------------------------------------------------
@@ -160,6 +164,11 @@ class Hub:
         self.lock = threading.Lock()
         self.active: Job | None = None
         self._env_cache: dict | None = None
+        # Monitor visual del directo: carpeta de segmentos .ts de la sesion
+        # live en curso y cache del ultimo fotograma JPEG extraido.
+        self.live_parts_dir: Path | None = None
+        self._live_frame_lock = threading.Lock()
+        self._live_frame_cache: dict = {"jpeg": b"", "at": 0.0}
         # Cola persistente: los trabajos pesados se serializan ahi; la captura
         # del directo corre fuera de la cola (solo sus ventanas se encolan).
         # Los workers arrancan despues de registrar los handlers para que las
@@ -260,6 +269,42 @@ class Hub:
         """True si hay cualquier trabajo en curso (incluida la espera en cola)."""
         with self.lock:
             return any(j.status == "running" for j in self.jobs.values())
+
+    # -- monitor visual del directo ---------------------------------------
+    def set_live_session(self, parts_dir):
+        """Registra la carpeta de segmentos del directo (None = limpiar)."""
+        with self._live_frame_lock:
+            self.live_parts_dir = Path(parts_dir) if parts_dir else None
+            self._live_frame_cache = {"jpeg": b"", "at": 0.0}
+
+    def clear_live_session(self):
+        self.set_live_session(None)
+
+    def live_frame(self) -> bytes | None:
+        """JPEG del directo activo, con cache de 2.5 s (thread-safe).
+
+        El candado se mantiene durante la extraccion: ante varias peticiones
+        simultaneas se lanza un solo ffmpeg y el resto recibe la cache.
+        Sin directo activo o sin segmentos .ts devuelve None (404 limpio).
+        """
+        with self._live_frame_lock:
+            if self.live_parts_dir is None:
+                return None
+            cache = self._live_frame_cache
+            now = time.monotonic()
+            if cache["jpeg"] and now - cache["at"] < LIVE_FRAME_TTL:
+                return cache["jpeg"]
+            segment = latest_live_segment(self.live_parts_dir)
+            if segment is None:
+                return None
+            try:
+                jpeg = extract_live_frame_jpeg(segment, self.cfg)
+            except Exception:  # noqa: BLE001 - sin fotograma se responde 404
+                return None
+            if not jpeg:
+                return None
+            self._live_frame_cache = {"jpeg": jpeg, "at": time.monotonic()}
+            return jpeg
 
     def start(self, payload: dict) -> Job:
         kind = str(payload.get("kind") or "file")
@@ -517,6 +562,7 @@ class Hub:
                     on_clip=on_clip,
                     log=job.log,
                     window_runner=self._window_runner(job, cfg),
+                    on_session=self.set_live_session,
                 )
             else:
                 raise ValueError(f"Tipo de trabajo desconocido: {kind}")
@@ -529,6 +575,9 @@ class Hub:
             job.log(f"[x] {exc}")
             job.log(traceback.format_exc()[-2500:])
         finally:
+            if job.kind == "live":
+                # El directo termino o se detuvo: fuera la referencia y la cache.
+                self.clear_live_session()
             job.finished = time.time()
             job.close_log()
             with self.lock:
@@ -1332,6 +1381,17 @@ def make_handler(hub: Hub, index_html: str):
                 if path.startswith("/media/"):
                     if not self._check_media_token(query):
                         return
+                if path == "/media/live-frame":
+                    try:
+                        jpeg = hub.live_frame()
+                    except Exception as exc:  # noqa: BLE001 - nunca un 500 aca
+                        _log_internal(hub, f"live-frame -> {exc}")
+                        jpeg = None
+                    if not jpeg:
+                        self._json(404, {"error": "Sin fotograma de directo disponible"})
+                        return
+                    self._bytes(200, jpeg, "image/jpeg")
+                    return
                 if path.startswith("/media/video/"):
                     clip = load_clip(hub.cfg, path[len("/media/video/"):].strip("/"))
                     if not clip:
@@ -1443,6 +1503,20 @@ def make_handler(hub: Hub, index_html: str):
                     return
                 if path == "/api/llm/pool/reset":
                     self._json(200, reset_pool_settings(hub, self._read_json()))
+                    return
+                if path == "/api/sources/preview":
+                    payload = self._read_json()
+                    url = str(payload.get("url") or "").strip()
+                    try:
+                        preview = preview_url(url, hub.cfg)
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                        return
+                    except Exception as exc:  # noqa: BLE001 - mensaje corto, sin trazas
+                        _log_internal(hub, f"sources/preview {url} -> {exc}")
+                        self._json(502, {"error": str(exc) or "No pude consultar el link."})
+                        return
+                    self._json(200, {"ok": True, "preview": preview})
                     return
                 if path == "/api/render/config":
                     self._json(200, save_render_settings(hub, self._read_json()))

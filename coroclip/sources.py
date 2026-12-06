@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -7,6 +10,81 @@ from .media import ffmpeg
 from .util import ensure_dir, run
 
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
+
+# ID de video de YouTube (11 caracteres url-safe).
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def preview_url(url: str, cfg, *, timeout: int = 18) -> dict:
+    """Metadatos de un link SIN descargar nada (Visor 1.0).
+
+    Ejecuta `yt-dlp --dump-single-json --no-download --no-playlist` y devuelve
+    un dict normalizado y seguro para la interfaz. `cfg` se reserva para
+    opciones futuras (cookies, etc.). Los errores se traducen a mensajes
+    cortos en español: nunca se vuelcan trazas internas al cliente.
+    """
+    text = str(url or "").strip()
+    if not text.lower().startswith(("http://", "https://")):
+        raise ValueError("La URL tiene que empezar con http:// o https://")
+
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--dump-single-json", "--no-download", "--no-playlist",
+        "--socket-timeout", "10",
+        "--", text,  # el "--" evita que la URL se interprete como flags
+    ]
+    try:
+        proc = run(cmd, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("La consulta al link tardo demasiado. Proba de nuevo.") from exc
+    except OSError as exc:
+        raise RuntimeError("No pude ejecutar yt-dlp para consultar el link.") from exc
+    if proc.returncode != 0:
+        raise RuntimeError("No pude consultar el link. Verifica que sea valido y publico.")
+    try:
+        data = json.loads(proc.stdout or "{}")
+    except ValueError as exc:
+        raise RuntimeError("yt-dlp devolvio datos inesperados del link.") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("No pude leer la informacion del link.")
+
+    is_live = bool(data.get("is_live"))
+    duration = None
+    if not is_live:
+        try:
+            value = float(data.get("duration"))
+            if value > 0:
+                duration = value
+        except (TypeError, ValueError):
+            duration = None
+
+    thumbnail = str(data.get("thumbnail") or "")
+    if not thumbnail:
+        best = None
+        for item in data.get("thumbnails") or []:
+            if isinstance(item, dict) and item.get("url"):
+                rank = (item.get("preference") or 0, item.get("width") or 0, item.get("height") or 0)
+                if best is None or rank > best[0]:
+                    best = (rank, str(item["url"]))
+        thumbnail = best[1] if best else ""
+
+    extractor = str(data.get("extractor_key") or data.get("extractor") or "").lower()
+    video_id = str(data.get("id") or "")
+    # Solo YouTube se puede embeber en localhost; el resto bloquea los iframes.
+    can_embed = extractor == "youtube" and bool(_YT_ID.match(video_id))
+    embed_url = f"https://www.youtube-nocookie.com/embed/{video_id}" if can_embed else ""
+
+    return {
+        "title": str(data.get("title") or ""),
+        "channel": str(data.get("uploader") or data.get("channel") or ""),
+        "duration": duration,
+        "thumbnail": thumbnail,
+        "webpage_url": str(data.get("webpage_url") or text),
+        "extractor": extractor,
+        "is_live": is_live,
+        "can_embed": can_embed,
+        "embed_url": embed_url,
+    }
 
 
 def _newest(outdir: Path, video_id: str = "") -> Path | None:

@@ -159,6 +159,66 @@ def _cleanup(parts_dir: Path, keep_minutes: float, seg: int):
             pass
 
 
+# --------------------------------------------------------------------------
+# Monitor visual del directo (Visor 1.0)
+# --------------------------------------------------------------------------
+
+def latest_live_segment(live_dir) -> Path | None:
+    """Segmento .ts cerrado y completo mas reciente de la sesion live.
+
+    Estrategia segura en Windows: con 2+ segmentos se elige el penultimo
+    (el ultimo puede estar escribiendose por ffmpeg); con 1 solo se usa ese.
+    Los archivos vacios (0 bytes) se ignoran. Sin carpeta o sin segmentos
+    devuelve None, nunca lanza.
+    """
+    folder = Path(live_dir)
+    if not folder.is_dir():
+        return None
+    parts = []
+    for path in folder.glob("*.ts"):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue  # el archivo pudo borrarse durante el listado
+        if path.is_file() and stat.st_size > 0:
+            parts.append((stat.st_mtime, path.name, path))
+    if not parts:
+        return None
+    parts.sort(key=lambda item: (item[0], item[1]))
+    return parts[-2][2] if len(parts) >= 2 else parts[-1][2]
+
+
+def extract_live_frame_jpeg(segment_path, cfg, *, width: int = 640) -> bytes:
+    """Extrae 1 fotograma JPEG a memoria desde un segmento .ts del directo.
+
+    Intenta cerca del final (-sseof -1) para ver lo ultimo que paso; si el
+    segmento es muy corto y eso falla, reintenta desde el principio.
+    """
+    tail = [
+        "-frames:v", "1",
+        "-vf", f"scale={int(width)}:-2",
+        "-q:v", "5",
+        "-f", "image2pipe", "-vcodec", "mjpeg",
+        "pipe:1",
+    ]
+    source = str(segment_path)
+    attempts = [
+        ["-hide_banner", "-v", "error", "-sseof", "-1", "-i", source, *tail],
+        ["-hide_banner", "-v", "error", "-i", source, *tail],
+    ]
+    for args in attempts:
+        try:
+            proc = subprocess.run(
+                [ffmpeg(cfg), *args],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8"):
+            return proc.stdout
+    raise RuntimeError("No pude extraer un fotograma del directo.")
+
+
 def _apply_live_presets(cfg, value):
     """Aplica los enfoques elegidos en la pestaña Directo (uno o varios)."""
     if isinstance(value, str):
@@ -179,12 +239,14 @@ def _apply_live_presets(cfg, value):
 def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None = None,
           editorial_presets=None, editorial_prompt=None, duration_mode=None,
           subtitle_style=None, layout=None, stop_event=None, on_clip=None, log=print,
-          window_runner=None) -> list:
+          window_runner=None, on_session=None) -> list:
     """Graba un directo y corta sus mejores momentos.
 
     `window_runner` (opcional, lo usa la GUI): procesa cada ventana a traves
     de la cola persistente en vez de hacerlo inline. La captura sigue grabando
     mientras la ventana espera turno. Sin runner (CLI), se procesa inline.
+    `on_session` (opcional): recibe la carpeta de segmentos .ts apenas se
+    crea, para el monitor visual del directo (GET /media/live-frame).
     """
     # Opciones editoriales/técnicas del directo: se aplican a cada ventana que
     # procesa process_video() (enfoques multiples, subtitulos y encuadre).
@@ -211,6 +273,12 @@ def watch(url: str, cfg, *, max_clips: int | None = None, minutes: float | None 
     session = ensure_dir(Path(cfg.data) / "live" / datetime.now().strftime("%Y%m%d-%H%M%S"))
     parts_dir = ensure_dir(session / "parts")
     windows_dir = ensure_dir(session / "windows")
+
+    if on_session is not None:
+        try:
+            on_session(parts_dir)
+        except Exception:  # noqa: BLE001 - el monitor visual es opcional
+            pass
 
     log(f"[..] resolviendo directo: {url}")
     stream_urls = resolve_stream(url, str(settings.get("quality", "best")))
