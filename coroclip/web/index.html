@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="vc-token" content="__TOKEN__">
-<title>ViralCut</title>
+<title>CoroClip</title>
 <style>
   :root{
     --bg:#07090f; --bg2:#0b0e17;
@@ -448,8 +448,8 @@
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
-      <div class="logo">VC</div>
-      <div><b>ViralCut</b><small>clips virales</small></div>
+      <div class="logo">CC</div>
+      <div><b>CoroClip</b><small>clips virales</small></div>
     </div>
     <nav>
       <button data-view="create" class="active"><span class="ico">✂️</span> Crear</button>
@@ -461,7 +461,7 @@
       <div class="envRow"><span class="dot" id="dotFfmpeg"></span> ffmpeg</div>
       <div class="envRow"><span class="dot" id="dotWhisper"></span> Whisper</div>
       <div class="envRow"><span class="dot" id="dotLinks"></span> yt-dlp / streamlink</div>
-      <div class="ver" id="verLine">ViralCut</div>
+      <div class="ver" id="verLine">CoroClip</div>
     </div>
   </aside>
 
@@ -781,7 +781,7 @@
           <button class="btn small" data-open="data">Abrir data</button>
           <button class="btn small" data-open="uploads">Abrir subidas</button>
           <button class="btn small" data-open="config">Editar config.toml</button>
-          <button class="btn small danger" id="btnShutdown">Cerrar ViralCut</button>
+          <button class="btn small danger" id="btnShutdown">Cerrar CoroClip</button>
         </div>
       </div>
       <div class="panel" id="llmPanel">
@@ -1008,7 +1008,7 @@
               <option value="both">Ambos (logo + texto)</option>
             </select>
           </label>
-          <label class="field"><span>Texto de la página</span><input type="text" id="wmText" placeholder="@tu_pagina"></label>
+          <label class="field"><span>Texto de la página</span><input type="text" id="wmText" placeholder="@CoroClip"></label>
           <label class="field"><span>Posición</span>
             <select id="wmPosition">
               <option value="top-right">Arriba a la derecha</option>
@@ -1241,7 +1241,7 @@ async function refreshInfo(){
     $("dotFfmpeg").className="dot "+(info.ffmpeg?"ok":"bad");
     $("dotWhisper").className="dot "+(info.whisper?"ok":"bad");
     $("dotLinks").className="dot "+((info.ytdlp&&info.streamlink)?"ok":"bad");
-    $("verLine").textContent="ViralCut "+info.version;
+    $("verLine").textContent="CoroClip "+info.version;
     $("outChip").textContent=info.out;
     $("outChip").title=info.out;
     $("banner").hidden=!!info.ffmpeg;
@@ -1470,7 +1470,7 @@ function renderCloudModelInfo(){
   }
   let apiNota="";
   if(item.recommended_api && item.recommended_api!=="chat-completions"){
-    apiNota=`<br>El proveedor recomienda la API <b>${esc(item.recommended_api)}</b>; ViralCut usa <span class="code">chat/completions</span>. Si la prueba falla, elegí otro modelo.`;
+    apiNota=`<br>El proveedor recomienda la API <b>${esc(item.recommended_api)}</b>; CoroClip usa <span class="code">chat/completions</span>. Si la prueba falla, elegí otro modelo.`;
   }
   if(item.catalog==="free"){
     apiNota+=`<br><span class="muted">Del catálogo general de OpenCode. Si la cuota gratuita está agotada, la API responde 429: probá más tarde o usá un modelo del plan Go.</span>`;
@@ -2024,11 +2024,11 @@ $("btnCleanup").addEventListener("click", async ()=>{
 });
 
 $("btnShutdown").addEventListener("click", async ()=>{
-  if(!confirm("¿Cerrar ViralCut? Se detiene el servidor y esta ventana deja de funcionar.")) return;
+  if(!confirm("¿Cerrar CoroClip? Se detiene el servidor y esta ventana deja de funcionar.")) return;
   try{ await api("/api/shutdown",{method:"POST"}); }catch(e){ /* el servidor se apaga igual */ }
   document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;text-align:center;padding:30px">'+
     '<div><div style="font-size:46px;margin-bottom:10px">👋</div>'+
-    '<h2 style="margin:0 0 6px">ViralCut cerrado</h2>'+
+    '<h2 style="margin:0 0 6px">CoroClip cerrado</h2>'+
     '<p style="color:#8b96ad;margin:0">Ya podés cerrar esta ventana.</p></div></div>';
   try{ window.close(); }catch(e){}
 });

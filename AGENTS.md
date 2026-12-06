@@ -1,4 +1,4 @@
-# AGENTS.md — ViralCut
+# AGENTS.md — CoroClip
 
 ## Preferencias del usuario (importantes)
 
@@ -16,7 +16,7 @@
 Convierte videos, links (YouTube/Twitch/Kick) y directos en clips verticales 1080x1920
 con subtítulos karaoke, portada y publicación local/API.
 
-- GUI web local con stdlib `http.server` + un solo `viralcut/web/index.html` (HTML/CSS/JS).
+- GUI web local con stdlib `http.server` + un solo `coroclip/web/index.html` (HTML/CSS/JS).
 - `launcher.py` sin argumentos abre la GUI; con argumentos funciona como CLI.
 - Un trabajo activo a la vez (`Hub.active`), con `stop_event` para detener.
 - Empaquetado con PyInstaller `one-folder` (`build/`), compilando en cada SO.
@@ -24,10 +24,10 @@ con subtítulos karaoke, portada y publicación local/API.
 ## Comandos útiles
 
 ```powershell
-python -m viralcut setup        # instala ffmpeg y prepara el entorno
-python -m viralcut doctor       # diagnostico del entorno
-python -m viralcut gui          # abre la interfaz (puerto 8765)
-python -m compileall viralcut   # chequeo de sintaxis
+python -m coroclip setup        # instala ffmpeg y prepara el entorno
+python -m coroclip doctor       # diagnostico del entorno
+python -m coroclip gui          # abre la interfaz (puerto 8765)
+python -m compileall coroclip   # chequeo de sintaxis
 ```
 
 ## Convenciones del código
@@ -40,7 +40,7 @@ python -m compileall viralcut   # chequeo de sintaxis
   solo si falta la columna (ver `state.MIGRATIONS`).
 - Los POST de la GUI consumen siempre el cuerpo de la petición (salvo `/api/upload`)
   para no romper el keep-alive; `/api/upload` se lee en streaming.
-- Motor de IA dual en `viralcut/llm.py` (solo stdlib): nube compatible con OpenAI y local
+- Motor de IA dual en `coroclip/llm.py` (solo stdlib): nube compatible con OpenAI y local
   (Ollama/LM Studio), con `mode`/`priority` y fallback automático. Los títulos se generan
   con `llm.chat_json()` desde `metadata.py`; si la IA falla, hay títulos automáticos.
 - La configuración de IA hecha desde la GUI se guarda en `data/llm_config.json` y
@@ -75,4 +75,12 @@ python -m compileall viralcut   # chequeo de sintaxis
   escriba en el proyecto (por ejemplo el `.exe` generado), hay que permitirlo también.
 - Whisper corre en CPU int8 (la RX 9070 no tiene ROCm útil en Windows).
 - Copia de pruebas con modelos y clips: `%TEMP%\coroclip_test`.
-- Nombre del proyecto pendiente de cambio: "ViralCut" ya existe como página.
+- **Renombre hecho (2026-12-06):** el proyecto pasó de "ViralCut" a **CoroClip**; el paquete
+  Python es `coroclip/` y el comando `python -m coroclip`. La carpeta raíz del proyecto sigue
+  llamándose `viralcut` (no se renombró para no romper rutas ni el remoto de Git).
+- **Compatibilidad de claves:** los nombres nuevos son `COROCLIP_LLM_KEY`, `COROCLIP_TIKTOK_TOKEN`,
+  `COROCLIP_IG_TOKEN`, `COROCLIP_IG_USER_ID`, `COROCLIP_FB_TOKEN`, `COROCLIP_FB_PAGE_ID` y
+  `COROCLIP_HOME`, pero **los viejos `VIRALCUT_*` siguen funcionando** (`config.env_value()` hace el
+  fallback). Se respeta siempre el `api_key_env` de `config.toml` / `data/llm_config.json`, y la GUI
+  escribe la clave en `.env` con ese mismo nombre. `config.toml`, `.env`, `data/` y `output/` no se
+  tocaron en el renombre.

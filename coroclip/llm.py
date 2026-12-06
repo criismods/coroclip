@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .config import LLM_KEY, env_value
 from .util import read_json, write_json
 
 PRESETS = {
@@ -40,7 +41,7 @@ DEFAULT_LOCAL_URL = "http://localhost:11434/v1"
 JSON_SYSTEM = "Respondes SOLO con JSON valido, sin markdown ni explicaciones."
 # OpenRouter pide estos headers para identificar la app (recomendados, no secretos).
 OPENROUTER_REFERER = "http://localhost:8765"
-OPENROUTER_TITLE = "ViralCut"
+OPENROUTER_TITLE = "CoroClip"
 
 # Algunos proveedores (Cloudflare delante de la API) rechazan el User-Agent de
 # Python con un 403 "error code: 1010". Con uno de navegador responden normal.
@@ -96,8 +97,10 @@ def _api_key(cfg, section: dict) -> str:
     key = str(section.get("api_key") or root.get("api_key") or "").strip()
     if key:
         return key
-    env_name = str(section.get("api_key_env") or root.get("api_key_env") or "VIRALCUT_LLM_KEY")
-    return os.environ.get(env_name, "").strip() if env_name else ""
+    env_name = str(section.get("api_key_env") or root.get("api_key_env") or LLM_KEY)
+    # Respeta el api_key_env configurado (config.toml / data/llm_config.json) y
+    # acepta tambien el nombre viejo VIRALCUT_LLM_KEY si el nuevo no esta definido.
+    return env_value(env_name).strip() if env_name else ""
 
 
 def api_key_hint(key: str) -> str:
@@ -122,7 +125,7 @@ def status(cfg) -> dict:
             "preset": str(cloud.get("preset") or "custom"),
             "base_url": _base_url(cloud, "cloud"),
             "model": _model(cloud),
-            "api_key_env": str(cloud.get("api_key_env") or "VIRALCUT_LLM_KEY"),
+            "api_key_env": str(cloud.get("api_key_env") or LLM_KEY),
             "has_api_key": bool(key),
             "api_key_hint": api_key_hint(key),
         },

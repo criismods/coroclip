@@ -135,7 +135,7 @@ def _guia(clip: dict, captions: dict, platforms: list, visibility: str = "draft"
         "Si configuraste las APIs en `config.toml`, podes usar:",
         "",
         "```",
-        f"python -m viralcut publish {clip['id']} --mode api --visibility {visibility}",
+        f"python -m coroclip publish {clip['id']} --mode api --visibility {visibility}",
         "```",
         "",
     ]

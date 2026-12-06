@@ -289,7 +289,7 @@ def process_summary(source, cfg, *, mode=None, platforms=None, target_duration=N
 
     # El render necesita los audios hasta terminar; el directorio temporal se
     # elimina incluso si falla la síntesis, los subtítulos o ffmpeg.
-    with TemporaryDirectory(prefix="viralcut-summary-audio-") as temp_audio_dir:
+    with TemporaryDirectory(prefix="coroclip-summary-audio-") as temp_audio_dir:
         beats, narrator_words = narrator.synthesize_beats(
             script["beats"], temp_audio_dir, cfg,
             language=eff_lang, voice=eff_voice, log=log,

@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from . import __version__, cover as cover_module, llm, narrator
 from .analyze import editorial_presets as resolve_presets
 from .clips import delete_clip, list_clips, load_clip, update_clip_metadata
-from .config import llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
+from .config import LLM_KEY, llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
 from .live import watch
 from .media import find_tool
 from .pipeline import process_summary, process_video
@@ -646,6 +646,16 @@ def save_llm_settings(hub: Hub, payload: dict) -> dict:
         raise ValueError(f"Preset desconocido: {preset}")
     timeout = max(5.0, min(600.0, _float(payload.get("timeout")) or 60.0))
 
+    # La clave del .env se escribe con el nombre ya configurado (config.toml o
+    # data/llm_config.json); si no hay ninguno, se usa el nombre nuevo de CoroClip.
+    current_llm = hub.cfg.llm if isinstance(getattr(hub.cfg, "llm", None), dict) else {}
+    current_cloud = current_llm.get("cloud") or {}
+    env_name = (
+        str(cloud_in.get("api_key_env") or "").strip()
+        or str(current_cloud.get("api_key_env") or current_llm.get("api_key_env") or "").strip()
+        or LLM_KEY
+    )
+
     llm_config = {
         "enabled": bool(payload.get("enabled")),
         "mode": mode,
@@ -655,7 +665,7 @@ def save_llm_settings(hub: Hub, payload: dict) -> dict:
             "preset": preset,
             "base_url": _clean_url(cloud_in.get("base_url")),
             "model": str(cloud_in.get("model") or "").strip(),
-            "api_key_env": str(cloud_in.get("api_key_env") or "").strip() or "VIRALCUT_LLM_KEY",
+            "api_key_env": env_name,
         },
         "local": {
             "base_url": _clean_url(local_in.get("base_url")) or llm.DEFAULT_LOCAL_URL,
@@ -669,9 +679,9 @@ def save_llm_settings(hub: Hub, payload: dict) -> dict:
 
     api_key = str(payload.get("api_key") or "").strip()
     if payload.get("clear_api_key"):
-        update_env_key(hub.home, "")
+        update_env_key(hub.home, "", key=env_name)
     elif api_key:
-        update_env_key(hub.home, api_key)
+        update_env_key(hub.home, api_key, key=env_name)
 
     hub.cfg = load_config(hub.home)
     return {"ok": True, "path": str(path), "llm": llm.status(hub.cfg)}
@@ -1059,7 +1069,7 @@ def _pick_file() -> str:
         return pick_file_dialog()
     try:
         proc = subprocess.run(
-            [sys.executable, "-m", "viralcut", "--pick-file"],
+            [sys.executable, "-m", "coroclip", "--pick-file"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
         )
         lines = [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
@@ -1108,7 +1118,7 @@ class _Server(ThreadingHTTPServer):
 
 def make_handler(hub: Hub, index_html: str):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "ViralCutGUI/1.0"
+        server_version = "CoroClipGUI/1.0"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt, *args):  # silencioso

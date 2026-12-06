@@ -45,11 +45,11 @@ def _clip_args(parser: argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="viralcut",
+        prog="coroclip",
         description="Convierte videos y directos en clips verticales listos para TikTok, Reels y Facebook.",
     )
     parser.add_argument("--home", help="carpeta del proyecto (donde esta config.toml)")
-    parser.add_argument("--version", action="version", version=f"ViralCut {__version__}")
+    parser.add_argument("--version", action="version", version=f"CoroClip {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     setup = sub.add_parser("setup", help="descarga ffmpeg y crea la configuracion")
@@ -183,7 +183,7 @@ def _list_clips(cfg, limit: int):
     finally:
         state.close()
     if not rows:
-        print("No hay clips todavia. Proba: python -m viralcut file <video>")
+        print("No hay clips todavia. Proba: python -m coroclip file <video>")
         return
     print(f"{'ID':<58} {'dur':>5} {'score':>5}  titulo")
     print("-" * 110)
@@ -233,7 +233,7 @@ def main(argv=None) -> int:
     if args.command == "publish":
         clip = load_clip(cfg, args.clip)
         if not clip:
-            print(f"No encontre el clip '{args.clip}'. Usa: python -m viralcut list")
+            print(f"No encontre el clip '{args.clip}'. Usa: python -m coroclip list")
             return 2
         platforms = _apply(cfg, args)
         state = State(Path(cfg.data) / "state.db")

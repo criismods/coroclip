@@ -9,7 +9,7 @@ from .util import ensure_dir, run
 
 FFMPEG_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 
-CONFIG_TEMPLATE = """# Configuracion de ViralCut
+CONFIG_TEMPLATE = """# Configuracion de CoroClip
 # Los secretos conviene ponerlos en .env (ver .env.example)
 
 [general]
@@ -56,7 +56,7 @@ hook = false             # mostrar el gancho como texto los primeros segundos
 hook_seconds = 3.0
 watermark_enabled = false
 watermark_mode = "text"          # text | image | both
-watermark_text = "@ViralCut"
+watermark_text = "@CoroClip"
 watermark_image = ""             # PNG transparente (data/assets/watermark.png)
 watermark_position = "top-right" # top-left | top-right | bottom-left | bottom-right
 watermark_opacity = 0.75         # 0.15 a 1.0
@@ -76,7 +76,7 @@ timeout = 60
 preset = "custom"        # opencode_go | openai | groq | openrouter | gemini | custom
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
-api_key_env = "VIRALCUT_LLM_KEY"
+api_key_env = "COROCLIP_LLM_KEY"
 
 [llm.local]
 base_url = "http://localhost:11434/v1"
@@ -216,12 +216,13 @@ quality = "best"
 """
 
 ENV_TEMPLATE = """# Copia este archivo como .env y completa lo que uses
-VIRALCUT_TIKTOK_TOKEN=
-VIRALCUT_IG_TOKEN=
-VIRALCUT_IG_USER_ID=
-VIRALCUT_FB_TOKEN=
-VIRALCUT_FB_PAGE_ID=
-VIRALCUT_LLM_KEY=
+# Los nombres viejos VIRALCUT_* siguen funcionando: no hace falta editar un .env existente.
+COROCLIP_TIKTOK_TOKEN=
+COROCLIP_IG_TOKEN=
+COROCLIP_IG_USER_ID=
+COROCLIP_FB_TOKEN=
+COROCLIP_FB_PAGE_ID=
+COROCLIP_LLM_KEY=
 
 # Pool Multi-API de IA ([llm.pool]): completa solo los proveedores que uses
 GEMINI_API_KEY=
@@ -301,5 +302,5 @@ def run_setup(cfg, *, ffmpeg: bool = True, asr: bool = False, force: bool = Fals
 
     log("")
     log("Siguiente paso:")
-    log("  python -m viralcut doctor")
-    log("  python -m viralcut file C:\\ruta\\a\\tu\\video.mp4")
+    log("  python -m coroclip doctor")
+    log("  python -m coroclip file C:\\ruta\\a\\tu\\video.mp4")

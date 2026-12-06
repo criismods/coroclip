@@ -19,7 +19,7 @@ def _creds(cfg):
         raise ApiError(
             "Faltan credenciales de Instagram. Necesitas una cuenta profesional (Business/Creator) "
             "vinculada a una pagina de Facebook y un token con permisos instagram_content_publish. "
-            "Configura VIRALCUT_IG_TOKEN y VIRALCUT_IG_USER_ID."
+            "Configura COROCLIP_IG_TOKEN y COROCLIP_IG_USER_ID."
         )
     return str(token), str(user_id)
 
@@ -28,7 +28,7 @@ def public_url(clip: dict, cfg) -> str:
     base = str(cfg.publish.get("public_base_url", "")).rstrip("/")
     if not base:
         raise ApiError(
-            "Instagram exige una URL publica del video. Ejecuta 'python -m viralcut serve' "
+            "Instagram exige una URL publica del video. Ejecuta 'python -m coroclip serve' "
             "y expone el puerto con cloudflared/ngrok; despues configura publish.public_base_url."
         )
     served = ensure_dir(Path(cfg.out) / "outbox" / "serve")
@@ -45,7 +45,7 @@ def public_cover_url(clip: dict, cfg) -> str:
     if not base:
         raise ApiError(
             "Instagram exige una URL publica para la portada. Ejecuta "
-            "'python -m viralcut serve' y configura publish.public_base_url."
+            "'python -m coroclip serve' y configura publish.public_base_url."
         )
     served = ensure_dir(Path(cfg.out) / "outbox" / "serve")
     name = f"{slugify(clip['id'])}-{slugify(clip.get('title', 'clip'), 30)}.jpg"

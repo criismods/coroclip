@@ -1,4 +1,4 @@
-"""Pruebas del Pool Multi-API de ViralCut (solo stdlib, servidor HTTP mock).
+"""Pruebas del Pool Multi-API de CoroClip (solo stdlib, servidor HTTP mock).
 
 Ejecutar desde la raiz del proyecto:  python test_llm_pool.py
 Valida las 5 protecciones + rotacion, cloudflare/{account_id}, secretos en
@@ -20,12 +20,14 @@ import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from viralcut import config, llm
+from coroclip import config, llm
 
 POOL_ENV_KEYS = (
     "GEMINI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY", "NVIDIA_API_KEY",
     "SAMBANOVA_API_KEY", "GITHUB_MODELS_TOKEN", "OPENROUTER_API_KEY",
-    "CF_API_TOKEN", "CF_ACCOUNT_ID", "VIRALCUT_LLM_KEY",
+    "CF_API_TOKEN", "CF_ACCOUNT_ID", "COROCLIP_LLM_KEY",
+    # Nombres viejos y de carpeta: tambien se aislan para probar el renombre.
+    "VIRALCUT_LLM_KEY", "VIRALCUT_TIKTOK_TOKEN", "COROCLIP_HOME", "VIRALCUT_HOME",
 )
 
 
@@ -302,7 +304,7 @@ def test_8_cloudflare_y_sin_clave(mock):
 
 def test_9_config_secretos_y_env(mock):
     with pool_env():
-        with tempfile.TemporaryDirectory(prefix="viralcut_pool_test_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="coroclip_pool_test_") as tmp:
             home = Path(tmp)
             # save_llm_overrides jamas guarda api_key ni account_id
             llm_cfg = copy.deepcopy(config.DEFAULTS["llm"])
@@ -392,7 +394,7 @@ def test_10_status_test_y_retro(mock):
     # Retrocompatibilidad total con [llm.cloud] y [llm.local]
     llm.reset_pool_state()
     mock.reset()
-    with pool_env(VIRALCUT_LLM_KEY="clave-cloud-test"):
+    with pool_env(COROCLIP_LLM_KEY="clave-cloud-test"):
         cfg = make_cfg(mock, mode="cloud")
         cfg.llm["cloud"].update(base_url=mock.url("cloud"), model="modelo-test")
         assert responder(llm.chat_text("s", "u", cfg, log=lambda *a: None)) == "cloud"
@@ -410,9 +412,59 @@ def test_10_status_test_y_retro(mock):
         assert llm.chat_text("s", "u", cfg, log=lambda *a: None) is None
 
 
+def test_11_renombre_coroclip_retro_viralcut(mock):
+    """El renombre no rompe nada: el .env y la config viejos siguen funcionando."""
+    llm.reset_pool_state()
+    # 1) api_key_env configurado (nombre viejo) manda y la clave vieja se usa tal cual
+    with pool_env(VIRALCUT_LLM_KEY="clave-vieja"):
+        cfg = make_cfg(mock, mode="cloud")
+        cfg.llm["cloud"].update(base_url=mock.url("cloud"), model="modelo-test",
+                                api_key_env="VIRALCUT_LLM_KEY")
+        assert llm._api_key(cfg, cfg.llm["cloud"]) == "clave-vieja"
+        assert responder(llm.chat_text("s", "u", cfg, log=lambda *a: None)) == "cloud"
+        assert llm.status(cfg)["cloud"]["api_key_env"] == "VIRALCUT_LLM_KEY"
+
+    # 2) nombre nuevo por defecto: si no esta definido, cae al viejo
+    llm.reset_pool_state()
+    mock.reset()
+    with pool_env(VIRALCUT_LLM_KEY="clave-vieja"):
+        cfg = make_cfg(mock, mode="cloud")
+        cfg.llm["cloud"].update(base_url=mock.url("cloud"), model="modelo-test",
+                                api_key_env="COROCLIP_LLM_KEY")
+        assert llm._api_key(cfg, cfg.llm["cloud"]) == "clave-vieja"
+        assert responder(llm.chat_text("s", "u", cfg, log=lambda *a: None)) == "cloud"
+
+    # 3) si estan los dos, manda el nombre nuevo
+    with pool_env(COROCLIP_LLM_KEY="clave-nueva", VIRALCUT_LLM_KEY="clave-vieja"):
+        cfg = make_cfg(mock, mode="cloud")
+        cfg.llm["cloud"].update(base_url=mock.url("cloud"), model="modelo-test")
+        assert llm._api_key(cfg, cfg.llm["cloud"]) == "clave-nueva"
+        assert config.env_value("COROCLIP_LLM_KEY") == "clave-nueva"
+        # El nombre pedido manda: si se pide el viejo, se lee el viejo.
+        assert config.env_value("VIRALCUT_LLM_KEY") == "clave-vieja"
+
+    # 4) .env viejo completo: load_config sigue poblando IA y tokens de publicacion
+    with pool_env():
+        with tempfile.TemporaryDirectory(prefix="coroclip_retro_") as tmp:
+            home = Path(tmp)
+            (home / ".env").write_text(
+                "VIRALCUT_LLM_KEY=clave-ia-vieja\nVIRALCUT_TIKTOK_TOKEN=token-tiktok-viejo\n",
+                encoding="utf-8",
+            )
+            cfg = config.load_config(home)
+            assert cfg.llm["api_key"] == "clave-ia-vieja"
+            assert cfg.publish["tiktok"]["access_token"] == "token-tiktok-viejo"
+            assert llm._api_key(cfg, cfg.llm.get("cloud") or {}) == "clave-ia-vieja"
+
+    # 5) carpeta por variable de entorno: nombre nuevo y viejo
+    with pool_env(COROCLIP_HOME=r"C:\carpeta-nueva"):
+        assert config.find_home() == Path(r"C:\carpeta-nueva")
+    with pool_env(VIRALCUT_HOME=r"C:\carpeta-vieja"):
+        assert config.find_home() == Path(r"C:\carpeta-vieja")
+
+
 TESTS = [
-    ("1. round-robin reparte 4 llamadas entre 2 proveedores (+ cascade fijo)", test_1_round_robin),
-    ("2. HTTP 429 normal: cooldown 15 min y salto sin reintento (+ Retry-After)", test_2_429_cooldown),
+    ("1. round-robin reparte 4 llamadas entre 2 proveedores (+ cascade fijo)", test_1_round_robin),    ("2. HTTP 429 normal: cooldown 15 min y salto sin reintento (+ Retry-After)", test_2_429_cooldown),
     ("3. HTTP 429 con limite diario: cooldown 60 min", test_3_429_diario),
     ("4. HTTP 401/403: desactivado toda la sesion sin detener la respuesta", test_4_401_403_descarte),
     ("5. timeout corto corta al proveedor colgado y pasa al siguiente", test_5_timeout_corto),
@@ -421,6 +473,7 @@ TESTS = [
     ("8. cloudflare sustituye {account_id} y omite proveedores sin clave", test_8_cloudflare_y_sin_clave),
     ("9. secretos fuera de llm_config.json + update_env_key para 9 variables", test_9_config_secretos_y_env),
     ("10. status/is_available/test_pool_provider + retro cloud/local/auto/off", test_10_status_test_y_retro),
+    ("11. renombre CoroClip: .env/config VIRALCUT_* siguen funcionando", test_11_renombre_coroclip_retro_viralcut),
 ]
 
 

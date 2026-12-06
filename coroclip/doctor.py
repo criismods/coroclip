@@ -26,12 +26,12 @@ def run_doctor(cfg, log=print):
             ok = False
         log(f"  [{status}] {name:<22} {detail}")
 
-    log(f"\nViralCut - diagnostico ({cfg.home})\n")
+    log(f"\nCoroClip - diagnostico ({cfg.home})\n")
 
     ffmpeg_path = find_tool("ffmpeg", cfg)
-    line("ok" if ffmpeg_path else "fail", "ffmpeg", ffmpeg_path or "falta -> python -m viralcut setup")
+    line("ok" if ffmpeg_path else "fail", "ffmpeg", ffmpeg_path or "falta -> python -m coroclip setup")
     ffprobe_path = find_tool("ffprobe", cfg)
-    line("ok" if ffprobe_path else "fail", "ffprobe", ffprobe_path or "falta -> python -m viralcut setup")
+    line("ok" if ffprobe_path else "fail", "ffprobe", ffprobe_path or "falta -> python -m coroclip setup")
 
     try:
         import yt_dlp  # noqa: F401

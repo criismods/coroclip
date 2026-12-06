@@ -18,7 +18,7 @@ def _token(cfg) -> str:
     token = cfg.publish["tiktok"].get("access_token")
     if not token:
         raise ApiError(
-            "Falta el token de TikTok. Configura VIRALCUT_TIKTOK_TOKEN o "
+            "Falta el token de TikTok. Configura COROCLIP_TIKTOK_TOKEN o "
             "[publish.tiktok].access_token en config.toml."
         )
     return str(token)
@@ -63,7 +63,7 @@ def publish(clip: dict, cfg, dry: bool = False,
     temp_dir = None
     try:
         if use_cover:
-            temp_dir = TemporaryDirectory(prefix="viralcut-tiktok-cover-")
+            temp_dir = TemporaryDirectory(prefix="coroclip-tiktok-cover-")
             tmp_mp4 = Path(temp_dir.name) / f"{slugify(clip.get('id') or 'clip', 60)}-portada.mp4"
             prepend_cover_frame(upload_path, cover, tmp_mp4, cfg, seconds=0.12)
             upload_path = tmp_mp4

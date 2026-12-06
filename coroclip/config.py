@@ -68,7 +68,7 @@ DEFAULTS = {
         "hook_seconds": 3.0,
         "watermark_enabled": False,
         "watermark_mode": "text",       # text | image | both
-        "watermark_text": "@ViralCut",
+        "watermark_text": "@CoroClip",
         "watermark_image": "",          # PNG transparente (data/assets/watermark.png)
         "watermark_position": "top-right",  # top-left | top-right | bottom-left | bottom-right
         "watermark_opacity": 0.75,      # 0.15 a 1.0
@@ -84,13 +84,13 @@ DEFAULTS = {
         # Claves historicas en raiz: se aceptan y se copian a [llm.cloud].
         "base_url": "https://api.openai.com/v1",
         "model": "gpt-4o-mini",
-        "api_key_env": "VIRALCUT_LLM_KEY",
+        "api_key_env": "COROCLIP_LLM_KEY",
         "api_key": "",
         "cloud": {
             "preset": "custom",
             "base_url": "https://api.openai.com/v1",
             "model": "gpt-4o-mini",
-            "api_key_env": "VIRALCUT_LLM_KEY",
+            "api_key_env": "COROCLIP_LLM_KEY",
         },
         "local": {
             "base_url": "http://localhost:11434/v1",
@@ -234,17 +234,48 @@ DEFAULTS = {
 }
 
 ENV_SECRETS = {
-    "VIRALCUT_TIKTOK_TOKEN": ("publish", "tiktok", "access_token"),
-    "VIRALCUT_IG_TOKEN": ("publish", "instagram", "access_token"),
-    "VIRALCUT_IG_USER_ID": ("publish", "instagram", "user_id"),
-    "VIRALCUT_FB_TOKEN": ("publish", "facebook", "access_token"),
-    "VIRALCUT_FB_PAGE_ID": ("publish", "facebook", "page_id"),
-    "VIRALCUT_LLM_KEY": ("llm", "api_key"),
+    "COROCLIP_TIKTOK_TOKEN": ("publish", "tiktok", "access_token"),
+    "COROCLIP_IG_TOKEN": ("publish", "instagram", "access_token"),
+    "COROCLIP_IG_USER_ID": ("publish", "instagram", "user_id"),
+    "COROCLIP_FB_TOKEN": ("publish", "facebook", "access_token"),
+    "COROCLIP_FB_PAGE_ID": ("publish", "facebook", "page_id"),
+    "COROCLIP_LLM_KEY": ("llm", "api_key"),
 }
 
-LLM_KEY = "VIRALCUT_LLM_KEY"
+LLM_KEY = "COROCLIP_LLM_KEY"
+# Nombres viejos (ViralCut) que siguen funcionando sin editar el .env del usuario.
+ENV_ALIASES = {
+    "COROCLIP_LLM_KEY": "VIRALCUT_LLM_KEY",
+    "COROCLIP_TIKTOK_TOKEN": "VIRALCUT_TIKTOK_TOKEN",
+    "COROCLIP_IG_TOKEN": "VIRALCUT_IG_TOKEN",
+    "COROCLIP_IG_USER_ID": "VIRALCUT_IG_USER_ID",
+    "COROCLIP_FB_TOKEN": "VIRALCUT_FB_TOKEN",
+    "COROCLIP_FB_PAGE_ID": "VIRALCUT_FB_PAGE_ID",
+    "COROCLIP_HOME": "VIRALCUT_HOME",
+}
 # "account_id" (Cloudflare) tambien es sensible: nunca se guarda en los JSON.
 SECRET_NAMES = {"api_key", "apikey", "key", "token", "access_token", "password", "secret", "account_id"}
+
+
+def env_value(name: str) -> str:
+    """Lee una variable de entorno aceptando el nombre nuevo y el viejo.
+
+    El nombre pedido manda; si esta vacio se prueba su alias (en cualquier
+    direccion), asi un .env con VIRALCUT_* sigue funcionando tal cual.
+    """
+    name = str(name or "").strip()
+    if not name:
+        return ""
+    value = os.environ.get(name)
+    if value:
+        return value
+    alias = ENV_ALIASES.get(name)
+    if alias and os.environ.get(alias):
+        return os.environ[alias]
+    for new, old in ENV_ALIASES.items():
+        if old == name and os.environ.get(new):
+            return os.environ[new]
+    return ""
 
 
 def normalize_llm_section(data: dict) -> dict:
@@ -356,7 +387,11 @@ def _is_writable(folder: Path) -> bool:
 def appdata_dir() -> Path:
     root = os.environ.get("LOCALAPPDATA")
     base = Path(root) if root else (Path.home() / ".local" / "share")
-    return base / "ViralCut"
+    # Si ya existen datos con el nombre viejo, se siguen usando (no se migran solos).
+    legacy = base / "ViralCut"
+    if legacy.exists():
+        return legacy
+    return base / "CoroClip"
 
 
 def _pick_dir(home: Path, configured: str, fallback_name: str, fallback_root: Path) -> Path:
@@ -409,7 +444,7 @@ class Config:
 
 
 def find_home(start: Path | None = None) -> Path:
-    env_home = os.environ.get("VIRALCUT_HOME")
+    env_home = env_value("COROCLIP_HOME")
     if env_home:
         return Path(env_home).expanduser().resolve()
     if getattr(sys, "frozen", False):
@@ -461,7 +496,7 @@ def load_config(home: Path | None = None) -> Config:
     for key, value in secrets.items():
         os.environ.setdefault(key, value)
     for env_key, path in ENV_SECRETS.items():
-        value = os.environ.get(env_key)
+        value = env_value(env_key)
         if value:
             parts = list(path)
             node = data

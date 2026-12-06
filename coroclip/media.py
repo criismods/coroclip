@@ -39,8 +39,9 @@ def _candidate_dirs(cfg=None):
 
 
 def find_tool(name: str, cfg=None) -> str | None:
-    env_key = "VIRALCUT_" + name.upper().replace("-", "_")
-    env_val = os.environ.get(env_key)
+    suffix = name.upper().replace("-", "_")
+    # Nombre nuevo primero; el viejo (VIRALCUT_FFMPEG, etc.) sigue valiendo.
+    env_val = os.environ.get("COROCLIP_" + suffix) or os.environ.get("VIRALCUT_" + suffix)
     if env_val and Path(env_val).exists():
         return env_val
     exe = name if name.lower().endswith(".exe") else name + (".exe" if os.name == "nt" else "")
@@ -56,7 +57,7 @@ def ffmpeg(cfg=None) -> str:
     path = find_tool("ffmpeg", cfg)
     if not path:
         raise RuntimeError(
-            "No encontre ffmpeg. Ejecuta:  python -m viralcut setup"
+            "No encontre ffmpeg. Ejecuta:  python -m coroclip setup"
         )
     return path
 
@@ -65,7 +66,7 @@ def ffprobe(cfg=None) -> str:
     path = find_tool("ffprobe", cfg)
     if not path:
         raise RuntimeError(
-            "No encontre ffprobe. Ejecuta:  python -m viralcut setup"
+            "No encontre ffprobe. Ejecuta:  python -m coroclip setup"
         )
     return path
 

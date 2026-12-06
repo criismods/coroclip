@@ -15,7 +15,7 @@ def _creds(cfg):
         raise ApiError(
             "Faltan credenciales de Facebook. Necesitas una pagina, un token con "
             "pages_manage_posts/pages_read_engagement y permisos de Reels. "
-            "Configura VIRALCUT_FB_TOKEN y VIRALCUT_FB_PAGE_ID."
+            "Configura COROCLIP_FB_TOKEN y COROCLIP_FB_PAGE_ID."
         )
     return str(token), str(page_id)
 

@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0"
-python -m viralcut %*
+python -m coroclip %*

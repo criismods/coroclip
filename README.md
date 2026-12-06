@@ -1,8 +1,15 @@
-# ViralCut
+# CoroClip
 
 Agente local que convierte videos y directos en **clips verticales 1080x1920** con subtitulos animados, listos para TikTok, Instagram Reels y Facebook Reels. Trae **interfaz grafica** (se abre en una ventana propia) y tambien linea de comandos.
 
 Corre entero en tu PC (Ryzen 5900X + 64 GB va sobrado). No sube nada a ningun servicio salvo que vos lo pidas.
+
+> **Renombre (2026-12-06):** el proyecto antes se llamaba **ViralCut**. Ahora el paquete es
+> `coroclip/` y el comando `python -m coroclip`. **No hace falta editar tu `.env` ni `config.toml`:**
+> las claves viejas `VIRALCUT_LLM_KEY`, `VIRALCUT_TIKTOK_TOKEN`, `VIRALCUT_IG_TOKEN`,
+> `VIRALCUT_IG_USER_ID`, `VIRALCUT_FB_TOKEN`, `VIRALCUT_FB_PAGE_ID` y `VIRALCUT_HOME` siguen
+> funcionando (los nombres nuevos `COROCLIP_*` tienen prioridad si estan definidos). Tus clips,
+> `data/state.db` y las rutas de `data/`, `output/` y `tools/` no cambian.
 
 ---
 
@@ -57,22 +64,22 @@ python -m pip install -r requirements-optional.txt
 **2. ffmpeg + configuracion:**
 
 ```powershell
-python -m viralcut setup
+python -m coroclip setup
 ```
 
 **3. Verificar:**
 
 ```powershell
-python -m viralcut doctor
+python -m coroclip doctor
 ```
 
 Si todo dice `[ok]`, estas listo. Para abrir la interfaz:
 
 ```powershell
-python -m viralcut gui
+python -m coroclip gui
 ```
 
-> Tambien podes usar `.\run.ps1 ...` o `viralcut.cmd ...` desde cualquier carpeta; ambos se ubican solos en el proyecto.
+> Tambien podes usar `.\run.ps1 ...` o `coroclip.cmd ...` desde cualquier carpeta; ambos se ubican solos en el proyecto.
 
 ---
 
@@ -81,13 +88,13 @@ python -m viralcut gui
 ### La interfaz grafica (recomendado)
 
 ```powershell
-python -m viralcut gui
+python -m coroclip gui
 ```
 
 Se abre en una ventana tipo app (Chrome/Edge en modo `--app`) en `http://127.0.0.1:8765/`. Si preferis el navegador normal o no queres que se abra solo:
 
 ```powershell
-python -m viralcut gui --no-browser --port 8765
+python -m coroclip gui --no-browser --port 8765
 ```
 
 La interfaz tiene cuatro pestanas:
@@ -106,7 +113,7 @@ Detalles utiles:
 - **Recargar no pierde el trabajo**: si la pagina se recarga con un trabajo en curso, se reconecta sola a los logs, al estado y al boton Detener, en la pestana que corresponda.
 - **Limpiar temporales**: en **Ajustes** se ve cuanto ocupan `data/uploads`, `data/downloads` y `data/live`, y se borran con confirmacion. No toca los clips y solo funciona sin trabajos en curso.
 - **Primera vez**: si falta ffmpeg aparece un aviso con el boton **Instalar ahora**.
-- **Cerrar**: en **Ajustes** esta el boton **Cerrar ViralCut**, que apaga el servidor (necesario en el `.exe`, que no tiene consola).
+- **Cerrar**: en **Ajustes** esta el boton **Cerrar CoroClip**, que apaga el servidor (necesario en el `.exe`, que no tiene consola).
 - **Seguridad**: el servidor escucha solo en `127.0.0.1` y cada accion usa un token de la pagina. No lo expongas a internet.
 - `Esc` cierra el reproductor y los dialogos.
 
@@ -115,19 +122,19 @@ Si cerras la ventana, el servidor sigue vivo: volve a abrir `http://127.0.0.1:87
 ### Un video local
 
 ```powershell
-python -m viralcut file "C:\videos\mi_video.mp4" --clips 5
+python -m coroclip file "C:\videos\mi_video.mp4" --clips 5
 ```
 
 ### Un video de YouTube / Twitch / Kick
 
 ```powershell
-python -m viralcut url "https://www.youtube.com/watch?v=XXXX" --clips 3
+python -m coroclip url "https://www.youtube.com/watch?v=XXXX" --clips 3
 ```
 
 ### Un directo, en vivo
 
 ```powershell
-python -m viralcut live "https://www.twitch.tv/canal" --minutes 120
+python -m coroclip live "https://www.twitch.tv/canal" --minutes 120
 ```
 
 Queda mirando el stream, detecta los picos de emocion y va cortando clips solo. `Ctrl+C` para terminar.
@@ -135,14 +142,14 @@ Queda mirando el stream, detecta los picos de emocion y va cortando clips solo. 
 Si queres una prueba corta con varios cortes:
 
 ```powershell
-python -m viralcut live "https://www.youtube.com/watch?v=XXXX" --minutes 5 --clips 5 --fallback 60 --cooldown 30
+python -m coroclip live "https://www.youtube.com/watch?v=XXXX" --minutes 5 --clips 5 --fallback 60 --cooldown 30
 ```
 
 ### Ver y publicar lo generado
 
 ```powershell
-python -m viralcut list
-python -m viralcut publish 20261126-031532_mi-clip_01 --mode local
+python -m coroclip list
+python -m coroclip publish 20261126-031532_mi-clip_01 --mode local
 ```
 
 ### Opciones utiles
@@ -201,7 +208,7 @@ notepad .env
 
 1. Crea una app en <https://developers.tiktok.com/>.
 2. Agrega el producto **Content Posting API** y los scopes `video.publish` / `video.upload`.
-3. Genera un **access token de usuario** (OAuth) y ponelo en `VIRALCUT_TIKTOK_TOKEN`.
+3. Genera un **access token de usuario** (OAuth) y ponelo en `COROCLIP_TIKTOK_TOKEN`.
 4. Con la app en modo sandbox solo podes publicar en cuentas de prueba/privadas. Para publicar publico hay que pasar la **auditoria** de TikTok.
 
 #### Instagram Reels
@@ -210,13 +217,13 @@ notepad .env
 2. App en <https://developers.facebook.com/> con el producto **Instagram Graph API**.
 3. Permisos: `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`.
 4. Obtene el **IG user id** (via `GET /{page-id}?fields=instagram_business_account`) y un token de larga duracion.
-5. Completa `VIRALCUT_IG_TOKEN` y `VIRALCUT_IG_USER_ID`.
+5. Completa `COROCLIP_IG_TOKEN` y `COROCLIP_IG_USER_ID`.
 
-Instagram exige que el video este en una **URL publica HTTPS**. ViralCut lo resuelve asi:
+Instagram exige que el video este en una **URL publica HTTPS**. CoroClip lo resuelve asi:
 
 ```powershell
 # terminal 1
-python -m viralcut serve --port 8080
+python -m coroclip serve --port 8080
 
 # terminal 2 (instalar antes: winget install Cloudflare.cloudflared)
 cloudflared tunnel --url http://localhost:8080
@@ -233,7 +240,7 @@ public_base_url = "https://algo.trycloudflare.com"
 
 1. Pagina de Facebook + app con permisos `pages_manage_posts` y `pages_read_engagement`.
 2. Genera un **token de pagina** (no de usuario).
-3. Completa `VIRALCUT_FB_TOKEN` y `VIRALCUT_FB_PAGE_ID`.
+3. Completa `COROCLIP_FB_TOKEN` y `COROCLIP_FB_PAGE_ID`.
 
 > Los tokens caducan. Si algo empieza a fallar con 401/403, renova el token.
 
@@ -244,7 +251,7 @@ public_base_url = "https://algo.trycloudflare.com"
 Para videos donde el streamer ocupa la pantalla (podcast, webcam, charla), `face` detecta la cara con **YuNet** y mueve el recorte 9:16 para mantenerla centrada, con suavizado para que no tiemble:
 
 ```powershell
-python -m viralcut file "C:\videos\entrevista.mp4" --layout face --clips 3
+python -m coroclip file "C:\videos\entrevista.mp4" --layout face --clips 3
 ```
 
 - La primera vez descarga el detector (~230 KB) en `data/models/`.
@@ -305,7 +312,7 @@ En **Crear** (y por CLI) podes ajustar:
 Si un momento importante dura mas de `condense_over` (55 s), se **condensa solo** con jump-cuts hasta ~`condense_target` (42 s), quitando silencios y partes flojas. Con `dynamic_edit = true` los cortes alternan un micro-zoom 1.05x. Los subtitulos se remapean solos a la nueva linea de tiempo.
 
 ```powershell
-python -m viralcut file video.mp4 --output-lang es --editorial humor --prompt "risas y retos" --duration-mode dynamic --sub-style pop
+python -m coroclip file video.mp4 --output-lang es --editorial humor --prompt "risas y retos" --duration-mode dynamic --sub-style pop
 ```
 
 ### Marca de agua y portadas
@@ -322,7 +329,7 @@ La configuración se guarda en `data/render_config.json` (tu `config.toml` no se
 
 ### IA opcional para titulos (motor dual: nube + local)
 
-ViralCut tiene dos motores de IA que conviven y se cubren entre si:
+CoroClip tiene dos motores de IA que conviven y se cubren entre si:
 
 - **Nube**: cualquier API compatible con OpenAI. Hay presets para OpenCode Go, OpenAI, Groq, OpenRouter y Gemini, mas una opcion personalizada.
 - **Local**: Ollama, LM Studio o llama.cpp server (no necesita clave). Detecta los modelos solo (`/api/tags` de Ollama o `/models` de OpenAI).
@@ -339,7 +346,7 @@ priority = "cloud"       # que motor se prueba primero en modo auto
 preset = "openai"
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
-api_key_env = "VIRALCUT_LLM_KEY"
+api_key_env = "COROCLIP_LLM_KEY"
 
 [llm.local]
 base_url = "http://localhost:11434/v1"
@@ -352,6 +359,7 @@ Reglas:
 - En `auto`, si el motor elegido falla (red, timeout, HTTP 401/403/429/5xx o falta de modelo), **prueba el otro automaticamente** y lo avisa en el log.
 - Si los dos fallan o la IA esta desactivada, usa titulos automaticos a partir de la transcripcion (nunca frena el clip).
 - El formato viejo (`base_url`/`model`/`api_key_env` sueltos en `[llm]`) sigue funcionando: se interpreta como `[llm.cloud]`.
+- `api_key_env` puede seguir diciendo `"VIRALCUT_LLM_KEY"`: se respeta tal cual. Si no esta definida esa variable, se prueba tambien `COROCLIP_LLM_KEY` (y al reves), asi el `.env` anterior sigue funcionando sin editarlo.
 - Los pedidos salen con User-Agent de navegador: algunas APIs (Cloudflare) rechazan el de Python con `403 error code: 1010`. Con el preset **OpenCode Go** se agrega solo el header `x-opencode-session`, que esa API exige. Si otro proveedor pide headers propios, se declaran en `[llm.cloud].headers`.
 
 **Donde se guarda cada cosa**
@@ -360,9 +368,9 @@ Reglas:
 |---|---|
 | Config escrita a mano | `config.toml` (con tus comentarios, nunca se reescribe) |
 | Cambios hechos desde la interfaz | `data/llm_config.json`, que se fusiona **encima** de `config.toml` al cargar |
-| API key | solo en `.env` (`VIRALCUT_LLM_KEY`), jamas en el JSON ni en la interfaz (se ven solo los ultimos 4 caracteres) |
+| API key | solo en `.env` (`COROCLIP_LLM_KEY`), jamas en el JSON ni en la interfaz (se ven solo los ultimos 4 caracteres) |
 
-El comando `python -m viralcut doctor` muestra el modo actual, si la nube tiene URL/modelo/clave y cuantos modelos locales detecto.
+El comando `python -m coroclip doctor` muestra el modo actual, si la nube tiene URL/modelo/clave y cuantos modelos locales detecto.
 
 ---
 
@@ -408,7 +416,7 @@ python -m pip install pyinstaller pillow
 .\build\build_windows.ps1
 ```
 
-Queda en `dist\ViralCut\ViralCut.exe`. Para distribuirlo, comprimi **toda** la carpeta `dist\ViralCut` en un `.zip` (el `.exe` solo no funciona).
+Queda en `dist\CoroClip\CoroClip.exe`. Para distribuirlo, comprimi **toda** la carpeta `dist\CoroClip` en un `.zip` (el `.exe` solo no funciona).
 
 - Doble clic abre la interfaz; no muestra consola.
 - Para depurar con consola: `.\build\build_windows.ps1 -Console`.
@@ -426,20 +434,20 @@ python3 -m pip install pyinstaller pillow
 bash build/build_linux.sh
 ```
 
-Queda en `dist/ViralCut/ViralCut`. Para un unico archivo portable:
+Queda en `dist/CoroClip/CoroClip`. Para un unico archivo portable:
 
 ```bash
 bash build/appimage.sh
-# -> dist/ViralCut-x86_64.AppImage
+# -> dist/CoroClip-x86_64.AppImage
 ```
 
 - Si no incluiste ffmpeg en `tools/ffmpeg` al compilar: `sudo apt install ffmpeg`.
-- `appimage.sh` necesita `appimagetool` (<https://github.com/AppImage/AppImageKit/releases>); si no esta, el binario de `dist/ViralCut/ViralCut` ya funciona.
+- `appimage.sh` necesita `appimagetool` (<https://github.com/AppImage/AppImageKit/releases>); si no esta, el binario de `dist/CoroClip/CoroClip` ya funciona.
 - Alternativa sin PC Linux: usa WSL (`wsl --install`), o un workflow de GitHub Actions con `runs-on: ubuntu-latest`.
 
 ### Que incluye el paquete
 
-- Python embebido + interfaz web (`viralcut/web`).
+- Python embebido + interfaz web (`coroclip/web`).
 - faster-whisper / ctranslate2 / tokenizers / av (subtitulos y transcripcion).
 - yt-dlp + streamlink (links y directos).
 - OpenCV (encuadre facial).
@@ -447,19 +455,19 @@ bash build/appimage.sh
 
 Ocupa varios cientos de MB y el primer arranque tarda unos segundos. Windows Defender a veces marca ejecutables nuevos de PyInstaller como sospechosos: es un falso positivo, se resuelve firmando el binario o agregando una exclusion.
 
-`launcher.py` es el punto de entrada: sin argumentos abre la GUI; con argumentos se comporta como la CLI (`ViralCut.exe file video.mp4 --clips 3`).
+`launcher.py` es el punto de entrada: sin argumentos abre la GUI; con argumentos se comporta como la CLI (`CoroClip.exe file video.mp4 --clips 3`).
 
 ---
 
 ## Estructura del proyecto
 
 ```
-viralcut/
+viralcut/                carpeta del proyecto (nombre historico de la carpeta)
   config.toml          configuracion
   .env                 secretos (no se sube a git)
   launcher.py          entrada del .exe: sin argumentos abre la GUI
   build/               scripts de empaquetado (Windows, Linux, AppImage) e iconos
-  viralcut/            codigo
+  coroclip/            codigo (antes viralcut/)
     gui.py             servidor local + trabajos de la interfaz
     web/index.html     interfaz (HTML/CSS/JS, sin dependencias)
   output/
@@ -475,14 +483,14 @@ viralcut/
   tools/ffmpeg/        ffmpeg portable
 ```
 
-Si la carpeta del proyecto no es escribible (por ejemplo, una carpeta sincronizada o protegida), ViralCut usa automaticamente `%LOCALAPPDATA%\ViralCut` para `output`, `data` y `tools`.
+Si la carpeta del proyecto no es escribible (por ejemplo, una carpeta sincronizada o protegida), CoroClip usa automaticamente `%LOCALAPPDATA%\CoroClip` para `output`, `data` y `tools`. Si ya existe `%LOCALAPPDATA%\ViralCut` (nombre anterior), se sigue usando esa carpeta para no perder los datos.
 
 ---
 
 ## Problemas frecuentes
 
 **"No encontre ffmpeg"**
-Ejecuta `python -m viralcut setup`.
+Ejecuta `python -m coroclip setup`.
 
 **Whisper tarda mucho o descarga lento**
 Baja a `asr_model = "tiny"` o `"base"` en `config.toml`. El modelo se descarga una sola vez en `data/models`.
@@ -494,10 +502,10 @@ Verifica `subtitles = true` y que el video tenga audio. Si el audio esta muy baj
 Baja `trigger_floor` (directos) o `scene_threshold`, o fuerza `--clips`. En directos tambien podes usar `--fallback 60` para cortar igual cuando el audio es muy parejo.
 
 **Acentos raros en la consola**
-Usa `run.ps1` o `viralcut.cmd`, que ya configuran UTF-8. O ejecuta `chcp 65001` antes.
+Usa `run.ps1` o `coroclip.cmd`, que ya configuran UTF-8. O ejecuta `chcp 65001` antes.
 
 **La interfaz no abre o dice "Token invalido"**
-El token cambia en cada arranque: recarga con `F5`. Si el puerto 8765 esta ocupado, usa `python -m viralcut gui --port 8800`. El servidor escucha solo en `127.0.0.1`.
+El token cambia en cada arranque: recarga con `F5`. Si el puerto 8765 esta ocupado, usa `python -m coroclip gui --port 8800`. El servidor escucha solo en `127.0.0.1`.
 
 **Cierro la ventana y el proceso sigue**
 La ventana es solo el navegador; el servidor sigue en la terminal. Cerralo con `Ctrl+C` o usa `http://127.0.0.1:8765/` de nuevo.

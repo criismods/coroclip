@@ -4,7 +4,7 @@
 # Ejecutar desde la carpeta del proyecto:
 #   python test_phase5a.py
 #
-# No toca el proyecto real: crea un VIRALCUT_HOME temporal y lo borra al
+# No toca el proyecto real: crea un COROCLIP_HOME temporal y lo borra al
 # final. Las llamadas HTTP estan simuladas (mocks); no sale nada a Internet.
 
 from __future__ import annotations
@@ -16,17 +16,17 @@ import tempfile
 import threading
 from pathlib import Path
 
-import viralcut.publish.facebook as fb
-import viralcut.publish.instagram as ig
-import viralcut.publish.tiktok as tk
-from viralcut.clips import update_clip_metadata
-from viralcut.config import load_config
-from viralcut.gui import Job, _clip_summary
-from viralcut.pipeline import _notify_clip, process_summary, process_video
-from viralcut.live import watch
-from viralcut.publish import publish_clip
-from viralcut.state import State
-from viralcut.util import write_json
+import coroclip.publish.facebook as fb
+import coroclip.publish.instagram as ig
+import coroclip.publish.tiktok as tk
+from coroclip.clips import update_clip_metadata
+from coroclip.config import load_config
+from coroclip.gui import Job, _clip_summary
+from coroclip.pipeline import _notify_clip, process_summary, process_video
+from coroclip.live import watch
+from coroclip.publish import publish_clip
+from coroclip.state import State
+from coroclip.util import write_json
 
 QUIET = lambda *a, **k: None  # noqa: E731
 CHECKS = []
@@ -69,7 +69,7 @@ def make_clip(cfg) -> dict:
 
 
 def main() -> int:
-    home = Path(tempfile.mkdtemp(prefix="viralcut-fase5a-"))
+    home = Path(tempfile.mkdtemp(prefix="coroclip-fase5a-"))
     saved = {}
     try:
         cfg = load_config(home)

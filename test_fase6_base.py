@@ -4,7 +4,7 @@
 # Ejecutar desde la carpeta del proyecto:
 #   python test_fase6_base.py
 #
-# No toca el proyecto real: usa un VIRALCUT_HOME temporal y lo borra al
+# No toca el proyecto real: usa un COROCLIP_HOME temporal y lo borra al
 # final. Todas las llamadas externas estan simuladas (mocks); sin Internet.
 
 from __future__ import annotations
@@ -19,16 +19,16 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import viralcut.gui as gui
-import viralcut.live as live
-import viralcut.pipeline as pipeline
-from viralcut import llm, transcribe
-from viralcut.analyze import Candidate
-from viralcut.config import load_config
-from viralcut.metadata import normalize_metadata
-from viralcut.state import State
-from viralcut.taskqueue import TaskQueue
-from viralcut.util import write_json
+import coroclip.gui as gui
+import coroclip.live as live
+import coroclip.pipeline as pipeline
+from coroclip import llm, transcribe
+from coroclip.analyze import Candidate
+from coroclip.config import load_config
+from coroclip.metadata import normalize_metadata
+from coroclip.state import State
+from coroclip.taskqueue import TaskQueue
+from coroclip.util import write_json
 
 QUIET = lambda *a, **k: None  # noqa: E731
 CHECKS: list = []
@@ -643,8 +643,8 @@ def test_live_fixes(home: Path, cfg):
 
 
 def main() -> int:
-    home = Path(tempfile.mkdtemp(prefix="viralcut-fase6-"))
-    os.environ["VIRALCUT_HOME"] = str(home)
+    home = Path(tempfile.mkdtemp(prefix="coroclip-fase6-"))
+    os.environ["COROCLIP_HOME"] = str(home)
     try:
         cfg = load_config(home)
         test_taskqueue(home)
@@ -663,7 +663,7 @@ def main() -> int:
         print(f"\n[x] Fase 6 base: fallo tras {len(CHECKS)} verificaciones.")
         return 1
     finally:
-        os.environ.pop("VIRALCUT_HOME", None)
+        os.environ.pop("COROCLIP_HOME", None)
         shutil.rmtree(home, ignore_errors=True)
         print("[ok] temporales eliminados")
 
