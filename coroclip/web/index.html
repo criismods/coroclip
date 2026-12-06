@@ -198,6 +198,32 @@
     margin:24px 0 4px;padding-top:16px;border-top:1px solid rgba(255,255,255,.06);
     font-size:12.5px;color:#d6e0f5;text-transform:uppercase;letter-spacing:.8px;font-weight:700;
   }
+  /* ---------- Subtítulos modernos (Ajustes) ---------- */
+  .subColorRow{display:flex;align-items:center;gap:10px}
+  .subColorRow input[type=color]{
+    width:46px;height:38px;padding:3px;border-radius:10px;border:1px solid var(--border2);
+    background:rgba(8,11,18,.82);cursor:pointer;
+    transition:border-color .16s ease,box-shadow .16s ease;
+  }
+  .subColorRow input[type=color]:hover{border-color:rgba(255,255,255,.22)}
+  .subColorRow input[type=color]:focus{border-color:rgba(132,102,255,.75);box-shadow:0 0 0 3px rgba(132,102,255,.18);outline:none}
+  .subColorRow .code{font-size:12px}
+  .subPreview{
+    position:relative;height:132px;border-radius:12px;border:1px solid var(--border);
+    overflow:hidden;display:flex;align-items:flex-end;justify-content:center;
+    background:
+      radial-gradient(360px 120px at 50% 0%,rgba(132,102,255,.10),transparent 70%),
+      linear-gradient(180deg,#0b0f1a 0%,#07090f 100%);
+  }
+  .subPreview::before{
+    content:"9:16";position:absolute;top:8px;left:10px;font-size:10px;font-weight:700;
+    letter-spacing:.5px;color:#56617a;border:1px solid var(--border);border-radius:999px;
+    padding:1px 8px;background:rgba(7,9,15,.6);
+  }
+  .subPreviewText{
+    margin:0 14px 20px;text-align:center;line-height:1.3;max-width:calc(100% - 28px);
+  }
+  .subPreviewText .w{display:inline-block;margin:0 .16em;transition:transform .12s ease,color .12s ease}
   .llmResult{margin-top:10px;font-size:12.5px;line-height:1.5}
   .llmResult.ok{color:#7dffcb}
   .llmResult.err{color:#ff9aae}
@@ -568,6 +594,9 @@
                 <option value="pop">Pop viral</option>
                 <option value="karaoke">Karaoke</option>
                 <option value="box">Caja</option>
+                <option value="hormozi">Hormozi viral</option>
+                <option value="neon">Neón luminoso</option>
+                <option value="minimal">Minimal moderno</option>
               </select>
             </label>
             <label class="field wide clip-only-option"><span>Qué momentos buscar (opcional)</span>
@@ -698,6 +727,9 @@
                 <option value="pop">Pop viral</option>
                 <option value="karaoke">Karaoke</option>
                 <option value="box">Caja</option>
+                <option value="hormozi">Hormozi viral</option>
+                <option value="neon">Neón luminoso</option>
+                <option value="minimal">Minimal moderno</option>
               </select>
             </label>
             <div class="field wide"><span>Enfoque viral (podés marcar varios a la vez)</span>
@@ -1036,8 +1068,51 @@
             <input type="text" id="wmImage" hidden>
           </label>
         </div>
+        <h4 class="subTitle">Subtítulos modernos</h4>
+        <div class="options">
+          <label class="field"><span>Estilo por defecto</span>
+            <select id="subStyleDefault">
+              <option value="hormozi">Hormozi viral</option>
+              <option value="neon">Neón luminoso</option>
+              <option value="minimal">Minimal moderno</option>
+              <option value="pop" selected>Pop viral</option>
+              <option value="karaoke">Karaoke</option>
+              <option value="box">Caja</option>
+            </select>
+          </label>
+          <label class="field"><span>Fuente</span>
+            <select id="subFont">
+              <option value="Montserrat">Montserrat</option>
+              <option value="Poppins">Poppins</option>
+              <option value="Anton">Anton</option>
+              <option value="Arial Black">Arial Black</option>
+            </select>
+          </label>
+          <label class="field"><span>Color del texto</span>
+            <div class="subColorRow">
+              <input type="color" id="subColor" value="#FFFFFF">
+              <span class="code" id="subColorCode">#FFFFFF</span>
+            </div>
+          </label>
+          <label class="field"><span>Color de resalte</span>
+            <div class="subColorRow">
+              <input type="color" id="subHighlight" value="#FFD60A">
+              <span class="code" id="subHighlightCode">#FFD60A</span>
+            </div>
+          </label>
+          <div class="field wide">
+            <label class="switch"><input type="checkbox" id="subEmojis"> Emojis contextuales con IA</label>
+            <p class="hint" style="margin:4px 0 0">Requiere IA activa y una fuente emoji compatible (en Windows, Segoe UI Emoji). Si falta alguna, los subtítulos salen sin emojis.</p>
+          </div>
+          <div class="field wide"><span>Vista previa en vivo</span>
+            <div class="subPreview">
+              <div class="subPreviewText" id="subPreviewText"></div>
+            </div>
+          </div>
+        </div>
+        <p class="hint" id="subFontHint">Los <span class="code">.ttf</span> locales van en <span class="code">coroclip/assets/fonts/</span>; sin ellos se usa una fuente bold del sistema. La vista previa es aproximada: el render final lo hace libass.</p>
         <div class="row" style="margin-top:14px">
-          <button class="btn primary" id="btnWmSave">Guardar marca de agua y portada</button>
+          <button class="btn primary" id="btnWmSave">Guardar marca de agua, portada y subtítulos</button>
         </div>
         <div class="llmResult" id="wmResult"></div>
         <p class="hint">Se guarda en <span class="code">data/render_config.json</span>. Tu <span class="code">config.toml</span> no se modifica.</p>
@@ -1192,6 +1267,24 @@ const VIEWS = {
 function esc(text){
   return String(text ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
+/* Asigna un valor a un <select> solo si la opción existe (no rompe con configs viejos). */
+function setSelect(el, value){
+  if(!el || value==null || value==="") return;
+  const v=String(value);
+  if(Array.from(el.options).some(o=>o.value===v)) el.value=v;
+}
+/* Hex #RRGGBB para los input[type=color]; acepta también ASS &H00BBGGRR& viejo. */
+function hexColor(value, fallback){
+  const t=String(value||"").trim();
+  let m=t.match(/^#?([0-9a-fA-F]{6})$/);
+  if(m) return "#"+m[1].toUpperCase();
+  m=t.match(/^&H([0-9a-fA-F]{6,8})&?$/i);
+  if(m){
+    const s=m[1].slice(-6); // BBGGRR (se ignora el alpha)
+    return "#"+(s.slice(4,6)+s.slice(2,4)+s.slice(0,2)).toUpperCase();
+  }
+  return fallback;
+}
 function fmtDur(s){ s=Math.max(0,Math.round(Number(s)||0)); const m=Math.floor(s/60); return m ? `${m}:${String(s%60).padStart(2,"0")}` : `${s}s`; }
 function fmtDate(v){ if(!v) return ""; const d=new Date(v); return isNaN(d) ? v : d.toLocaleString(); }
 
@@ -1255,7 +1348,8 @@ async function refreshInfo(){
       applyEditorialDefaults(d.editorial_presets, d.editorial);
       if(d.editorial_prompt!=null){ $("optPrompt").value=d.editorial_prompt; $("livePrompt").value=d.editorial_prompt; }
       if(d.duration_mode){ $("optDurationMode").value=d.duration_mode; $("liveDurationMode").value=d.duration_mode; }
-      if(d.subtitle_style){ $("optSubStyle").value=d.subtitle_style; $("liveSubStyle").value=d.subtitle_style; }
+      const subStyle=d.subtitle_style || (info.render&&info.render.subtitle_style);
+      if(subStyle){ setSelect($("optSubStyle"),subStyle); setSelect($("liveSubStyle"),subStyle); }
       if(d.mode) $("optMode").value=d.mode;
       if(d.visibility){
         const vis=d.visibility==="public"?"public":"draft";
@@ -2093,6 +2187,21 @@ function fillRender(info){
   $("coverStyle").value=r.cover_style||"viral";
   $("coverBadge").value=r.cover_badge||"";
   $("wmLogoInfo").textContent=r.has_watermark_image?"logo cargado":"sin logo";
+  /* Subtítulos modernos: el estilo guardado también se refleja en Crear/Directo. */
+  const subStyle=r.subtitle_style||"pop";
+  setSelect($("subStyleDefault"),subStyle);
+  setSelect($("optSubStyle"),subStyle);
+  setSelect($("liveSubStyle"),subStyle);
+  setSelect($("subFont"),r.subtitle_font||"Montserrat");
+  $("subColor").value=hexColor(r.subtitle_color,"#FFFFFF");
+  $("subHighlight").value=hexColor(r.subtitle_highlight,"#FFD60A");
+  $("subEmojis").checked=!!r.subtitle_emojis;
+  const fontHint=$("subFontHint");
+  if(fontHint){
+    const base='Los <span class="code">.ttf</span> locales van en <span class="code">coroclip/assets/fonts/</span>; sin ellos se usa una fuente bold del sistema. La vista previa es aproximada: el render final lo hace libass.';
+    fontHint.innerHTML=(r.has_local_fonts?"<b>Fuentes locales detectadas.</b> ":"")+base;
+  }
+  updateSubPreview();
   updateWmChip();
 }
 
@@ -2102,6 +2211,60 @@ function updateWmChip(){
   $("wmChip").className="chip "+(on?"ok":"");
 }
 $("wmEnabled").addEventListener("change",updateWmChip);
+
+/* ---------------- Subtítulos modernos: vista previa en vivo (CSS puro) ---------------- */
+const SUB_PREVIEW_WORDS=["ESTO","SE","PRENDIÓ"];
+function updateSubPreview(){
+  const box=$("subPreviewText");
+  if(!box) return;
+  const style=$("subStyleDefault").value||"pop";
+  const font=$("subFont").value||"Montserrat";
+  const color=hexColor($("subColor").value,"#FFFFFF");
+  const hi=hexColor($("subHighlight").value,"#FFD60A");
+  const emojis=$("subEmojis").checked;
+  $("subColorCode").textContent=color;
+  $("subHighlightCode").textContent=hi;
+  /* Sin CDN: si la fuente no está instalada, el navegador degrada a una similar. */
+  const stacks={
+    "Montserrat":'"Montserrat","Segoe UI",Arial,sans-serif',
+    "Poppins":'"Poppins","Segoe UI",Arial,sans-serif',
+    "Anton":'"Anton","Arial Black",Impact,sans-serif',
+    "Arial Black":'"Arial Black",Arial,sans-serif'
+  };
+  let weight=800, size="19px", shadow="0 2px 4px rgba(0,0,0,.85)", activeScale=1, bg="transparent", pad="0";
+  if(style==="hormozi"){
+    weight=900; size="22px"; activeScale=1.15;
+    shadow="0 3px 12px rgba(0,0,0,.9), 0 0 18px rgba(0,0,0,.55)";
+  }else if(style==="neon"){
+    shadow=`0 0 6px ${hi}, 0 0 14px ${hi}, 0 0 28px ${hi}`;
+  }else if(style==="minimal"){
+    weight=600; shadow="0 1px 3px rgba(0,0,0,.6)";
+  }else if(style==="pop"){
+    activeScale=1.1; shadow="0 2px 0 rgba(0,0,0,.9), 0 3px 6px rgba(0,0,0,.7)";
+  }else if(style==="karaoke"){
+    weight=700; shadow="0 2px 3px rgba(0,0,0,.8)";
+  }else if(style==="box"){
+    weight=700; shadow="none"; bg="rgba(0,0,0,.55)"; pad="6px 12px";
+  }
+  box.style.fontFamily=stacks[font]||stacks["Montserrat"];
+  box.style.fontWeight=weight;
+  box.style.fontSize=size;
+  box.style.letterSpacing=style==="minimal"?".2px":".4px";
+  box.style.textShadow=shadow;
+  box.style.background=bg;
+  box.style.padding=pad;
+  box.style.borderRadius=bg==="transparent"?"0":"10px";
+  const active=SUB_PREVIEW_WORDS.length-1;
+  box.innerHTML=SUB_PREVIEW_WORDS.map((w,i)=>{
+    const isActive=i===active;
+    const c=isActive?hi:color;
+    const scale=isActive?activeScale:1;
+    return `<span class="w" style="color:${c};transform:scale(${scale})">${esc(w)}</span>`;
+  }).join("")+(emojis?' <span class="w">🔥</span>':"");
+}
+["subStyleDefault","subFont","subEmojis"].forEach(id=>$(id).addEventListener("change",updateSubPreview));
+["subColor","subHighlight"].forEach(id=>$(id).addEventListener("input",updateSubPreview));
+updateSubPreview();
 
 $("btnWmUpload").addEventListener("click",()=>$("wmFile").click());
 $("wmFile").addEventListener("change",async (e)=>{
@@ -2133,11 +2296,20 @@ $("btnWmSave").addEventListener("click",async ()=>{
       watermark_opacity:Number($("wmOpacity").value),
       watermark_scale:Number($("wmScale").value),
       cover_style:$("coverStyle").value,
-      cover_badge:$("coverBadge").value.trim()
+      cover_badge:$("coverBadge").value.trim(),
+      subtitle_style:$("subStyleDefault").value,
+      subtitle_font:$("subFont").value,
+      subtitle_color:$("subColor").value,
+      subtitle_highlight:$("subHighlight").value,
+      subtitle_emojis:$("subEmojis").checked
     })});
+    /* Reflejo inmediato en Crear/Directo (fillRender también lo sincroniza). */
+    const savedStyle=(r.render&&r.render.subtitle_style)||$("subStyleDefault").value;
+    setSelect($("optSubStyle"),savedStyle);
+    setSelect($("liveSubStyle"),savedStyle);
     S.renderLoaded=false;
     await refreshInfo();
-    toast("Marca de agua y portada guardadas","ok");
+    toast("Marca de agua, portada y subtítulos guardados","ok");
     wmMessage("Guardado en data/render_config.json",true);
   }catch(e){ wmMessage(e.message,false); }
   finally{ btn.disabled=false; }
