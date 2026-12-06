@@ -251,6 +251,17 @@
   .monitorCard .panelHead{margin-bottom:10px}
   .monitorCard .panelHead h3{font-size:13.5px}
   .monitorFrame{max-width:520px}
+
+  /* ---------- Vision IA ---------- */
+  .visionWarn{color:var(--warn);font-weight:600}
+  #visionChip{white-space:normal;text-align:left;max-width:360px;line-height:1.4}
+  .visualContext{
+    margin-top:9px;padding:8px 11px;border-radius:10px;
+    border:1px solid rgba(25,211,255,.22);background:rgba(25,211,255,.06);
+    font-size:12px;line-height:1.5;color:#b8c3d9;overflow-wrap:anywhere;
+  }
+  .visualContext b{color:var(--accent2);font-weight:700}
+  .visualContext .visualScore{color:#7dffcb;font-weight:700;white-space:nowrap}
   .llmResult{margin-top:10px;font-size:12.5px;line-height:1.5}
   .llmResult.ok{color:#7dffcb}
   .llmResult.err{color:#ff9aae}
@@ -703,7 +714,9 @@
             <label class="switch"><input type="checkbox" id="optHook"> Gancho como texto al inicio</label>
             <label class="switch"><input type="checkbox" id="optNoSubs"> Sin subtítulos</label>
             <label class="switch"><input type="checkbox" id="optCoverFrame"> Incluir portada en el primer frame (TikTok)</label>
+            <label class="switch"><input type="checkbox" id="optVision"> Análisis visual con IA (ver fotogramas)</label>
           </div>
+          <p class="hint">El análisis visual mira fotogramas de cada candidato para mejorar títulos y portada; consume un poco más de cuota de IA. <span class="visionWarn" id="optVisionWarn" hidden>Sin proveedor con visión activo en Ajustes → IA.</span></p>
 
           <button class="btn primary big" id="btnProcess">Generar clips</button>
         </div>
@@ -818,7 +831,9 @@
           </div>
           <div class="switches">
             <label class="switch"><input type="checkbox" id="liveCoverFrame"> Incluir portada en el primer frame (TikTok)</label>
+            <label class="switch"><input type="checkbox" id="liveVision"> Análisis visual con IA (ver fotogramas)</label>
           </div>
+          <p class="hint">El análisis visual mira fotogramas de cada ventana para mejorar títulos y portada; consume un poco más de cuota de IA. <span class="visionWarn" id="liveVisionWarn" hidden>Sin proveedor con visión activo en Ajustes → IA.</span></p>
           <p class="hint">Si el audio del stream es muy parejo, bajá la sensibilidad a <b>0.55-0.6</b> o dejá el corte de respaldo en <b>60-90 s</b>.</p>
           <button class="btn primary big" id="btnLiveStart">Empezar a mirar</button>
         </div>
@@ -879,7 +894,12 @@
         </div>
       </div>
       <div class="panel" id="llmPanel">
-        <div class="panelHead"><h3>Motor de IA (Nube + Local)</h3><span class="chip" id="llmChip">desactivada</span></div>
+        <div class="panelHead"><h3>Motor de IA (Nube + Local)</h3>
+          <div class="row">
+            <span class="chip" id="llmChip">desactivada</span>
+            <span class="chip" id="visionChip">Visión IA: consultando…</span>
+          </div>
+        </div>
         <div class="switches">
           <label class="switch"><input type="checkbox" id="llmEnabled"> Activar IA para títulos y hashtags</label>
         </div>
@@ -1422,6 +1442,9 @@ async function refreshInfo(){
         $("optCoverFrame").checked=!!d.include_cover_frame;
         $("liveCoverFrame").checked=!!d.include_cover_frame;
       }
+      /* Vision IA: solo la primera carga, para no pisar la eleccion manual. */
+      $("optVision").checked=Boolean(d.vision_enabled);
+      $("liveVision").checked=Boolean(d.vision_enabled);
       const narrator=info.narrator||{};
       if(narrator.style) $("narratorStyle").value=narrator.style;
       if(narrator.target_duration) $("narratorTarget").value=narrator.target_duration;
@@ -1436,8 +1459,28 @@ async function refreshInfo(){
       S.loaded=true;
     }
     renderSettings();
+    updateVisionUI();
     updateCreateMode();
   }catch(e){ /* silencioso */ }
+}
+
+/* ---------------- Vision IA: disponibilidad y avisos ---------------- */
+function updateVisionUI(){
+  const available=S.info?.llm?.vision_available;
+  const warn=available===false;
+  $("optVisionWarn").hidden=!warn;
+  $("liveVisionWarn").hidden=!warn;
+  const chip=$("visionChip");
+  if(available===true){
+    chip.textContent="Visión IA: disponible";
+    chip.className="chip ok";
+  }else if(available===false){
+    chip.textContent="Visión IA: no disponible (requiere Gemini, Cloudflare o modelo VL)";
+    chip.className="chip warn";
+  }else{
+    chip.textContent="Visión IA: consultando…";
+    chip.className="chip";
+  }
 }
 
 function fmtBytes(n){
@@ -2154,7 +2197,8 @@ function basePayload(kind, source){
     visibility: $("optVisibility").value,
     include_cover_frame: $("optCoverFrame").checked,
     hook: $("optHook").checked,
-    no_subs: $("optNoSubs").checked
+    no_subs: $("optNoSubs").checked,
+    vision_enabled: Boolean($("optVision").checked)
   };
 }
 
@@ -2329,7 +2373,8 @@ $("btnLiveStart").addEventListener("click", ()=>{
     mode:$("liveMode").value,
     platforms:chosenPlatforms("livePlatforms"),
     visibility:$("liveVisibility").value,
-    include_cover_frame:$("liveCoverFrame").checked
+    include_cover_frame:$("liveCoverFrame").checked,
+    vision_enabled:Boolean($("liveVision").checked)
   };
   startJob(payload,"live");
 });
@@ -2386,6 +2431,9 @@ function renderClips(){
         </div>
       </div>
     </article>`).join("");
+  grid.querySelectorAll(".clipCard").forEach(el=>{
+    appendVisualContext(el, list.find(c=>c.id===el.dataset.id));
+  });
 }
 
 $("clipsGrid").addEventListener("click", async (e)=>{
@@ -2704,6 +2752,33 @@ function mainTagsHTML(clip, max){
   return tags.length?`<div class="feedTags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>`:"";
 }
 
+/* Vision IA: bloque "En pantalla" en la tarjeta. Solo textContent/DOM:
+   nunca innerHTML con datos del clip. Clips viejos sin campos: nada extra. */
+function appendVisualContext(card, clip){
+  if(!card || !clip) return;
+  const context=typeof clip.visual_context==="string"?clip.visual_context.trim():"";
+  const score=(typeof clip.visual_score==="number"&&isFinite(clip.visual_score))?clip.visual_score:null;
+  if(!context && score==null) return;
+  const body=card.querySelector(".clipBody");
+  if(!body || body.querySelector(".visualContext")) return;
+  const box=document.createElement("div");
+  box.className="visualContext";
+  if(context){
+    const label=document.createElement("b");
+    label.textContent="En pantalla: ";
+    box.appendChild(label);
+    box.appendChild(document.createTextNode(context));
+  }
+  if(score!=null){
+    const pct=document.createElement("span");
+    pct.className="visualScore";
+    pct.textContent=(context?" · ":"")+`visual ${Math.round(Math.max(0,Math.min(1,score))*100)}%`;
+    box.appendChild(pct);
+  }
+  const actions=body.querySelector(".clipActions");
+  if(actions) body.insertBefore(box, actions); else body.appendChild(box);
+}
+
 function feedCardHTML(clip){
   return `
     <article class="clipCard" data-id="${esc(clip.id)}">
@@ -2745,6 +2820,7 @@ function renderFeedClips(which, clips){
     S.feedSeen[scope].add(c.id);
     S.feedClips[scope][c.id]=c;
     grid.insertAdjacentHTML("afterbegin", feedCardHTML(c));
+    appendVisualContext(grid.firstElementChild, c);
     added++;
   });
   if(added){
@@ -2761,7 +2837,11 @@ function refreshFeedCard(clip){
     if(!stored) return;
     Object.assign(stored, clip);
     $(FEED[scope].grid).querySelectorAll(".clipCard").forEach(el=>{
-      if(el.dataset.id===clip.id) el.outerHTML=feedCardHTML(stored);
+      if(el.dataset.id===clip.id){
+        el.outerHTML=feedCardHTML(stored);
+        const fresh=[...$(FEED[scope].grid).querySelectorAll(".clipCard")].find(x=>x.dataset.id===clip.id);
+        appendVisualContext(fresh, stored);
+      }
     });
   });
 }

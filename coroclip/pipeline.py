@@ -243,6 +243,10 @@ def process_video(
                 "source": str(source),
                 "folder": str(folder),
             }
+            if visual:
+                # El feed en vivo (_clip_summary) tambien recibe el contexto visual.
+                clip["visual_context"] = visual_context
+                clip["visual_score"] = visual["visual_score"]
             state.add_clip(
                 clip_id, source, candidate.start, candidate.end, score,
                 video_path, cover, meta["title"], meta["caption"],

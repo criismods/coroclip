@@ -153,6 +153,9 @@ def _clip_summary(clip: dict) -> dict:
         "source": clip.get("source", ""),
         "folder": clip.get("folder", ""),
         "created": clip.get("created") or datetime.now().isoformat(timespec="seconds"),
+        # Vision IA: campos opcionales; clips viejos devuelven "" y None.
+        "visual_context": str(clip.get("visual_context") or ""),
+        "visual_score": clip.get("visual_score"),
     }
 
 

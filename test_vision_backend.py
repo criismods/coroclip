@@ -19,16 +19,22 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
+import coroclip.clips as clips_module
 import coroclip.cover as cover_module
 import coroclip.gui as gui
 import coroclip.llm as llm
 import coroclip.metadata as metadata
+import coroclip.pipeline as pipeline
 import coroclip.vision as vision
+from coroclip import transcribe
+from coroclip.analyze import Candidate
 from coroclip.cli import _apply, build_parser
 from coroclip.config import DEFAULTS, load_config
 from coroclip.media import ffmpeg, probe
 from coroclip.setup import CONFIG_TEMPLATE
+from coroclip.util import write_json
 
 QUIET = lambda *a, **k: None  # noqa: E731
 CHECKS: list = []
@@ -482,6 +488,140 @@ def test_config_gui_cli(home: Path, cfg):
         hub.queue.close()
 
 
+# --------------------------------------------------------------------------
+# 7) Payloads de clips: visual_context / visual_score (biblioteca y feed)
+# --------------------------------------------------------------------------
+
+def test_clip_payloads(home: Path, cfg):
+    print("\n7) clips._payload y gui._clip_summary con campos visuales")
+    folder = home / "clip_payload"
+    folder.mkdir()
+    (folder / "video.mp4").write_bytes(b"FAKE")
+    row = {"id": "clip_payload", "path": str(folder / "video.mp4"),
+           "start": 1.0, "end": 9.0, "score": 0.8, "title": "Clip", "source": "video.mp4"}
+
+    write_json(folder / "metadata.json", {
+        "title": "Clip", "start": 1.0, "end": 9.0, "score": 0.8,
+        "visual_context": "persona riendo frente a camara", "visual_score": 0.75,
+    })
+    payload = clips_module._payload(row)
+    check("_payload expone visual_context",
+          payload["visual_context"] == "persona riendo frente a camara", str(payload.get("visual_context")))
+    check("_payload expone visual_score", payload["visual_score"] == 0.75)
+
+    write_json(folder / "metadata.json", {"title": "Clip viejo", "start": 1.0, "end": 9.0, "score": 0.8})
+    payload = clips_module._payload(row)
+    check("_payload clip viejo: visual_context vacio", payload["visual_context"] == "")
+    check("_payload clip viejo: visual_score None", payload["visual_score"] is None)
+
+    summary = gui._clip_summary({"id": "x", "title": "T", "start": 0, "end": 10, "score": 0.9,
+                                 "visual_context": "gato salta", "visual_score": 0.6})
+    check("_clip_summary expone visual_context", summary["visual_context"] == "gato salta")
+    check("_clip_summary expone visual_score", summary["visual_score"] == 0.6)
+    old = gui._clip_summary({"id": "x", "title": "T", "start": 0, "end": 10, "score": 0.9})
+    check("_clip_summary clip viejo: '' y None",
+          old["visual_context"] == "" and old["visual_score"] is None)
+
+    # End-to-end con mocks: process_video + vision -> clip del feed, metadata,
+    # breakdown y portada con preferred_timestamp.
+    saved = {
+        "probe": pipeline.probe,
+        "transcribe": transcribe.transcribe,
+        "find_candidates": pipeline.analyze.find_candidates,
+        "build_metadata": pipeline.metadata.build_metadata,
+        "build_ass": pipeline.subtitles.build_ass,
+        "render_clip": pipeline.render.render_clip,
+        "generate_cover": pipeline.cover_module.generate_cover,
+        "publish_clip": pipeline.publish_clip,
+        "analyze_visuals": vision.analyze_clip_visuals,
+    }
+    cover_calls: list = []
+
+    def fake_render(source, start, end, out_path, cfg_, **kwargs):
+        Path(out_path).write_bytes(b"FAKE_MP4" * 16)
+        return Path(out_path)
+
+    def fake_cover(source, start, end, out_path, cfg_, **kwargs):
+        cover_calls.append(kwargs)
+        Path(out_path).write_bytes(b"FAKE_JPG")
+        return Path(out_path)
+
+    words = [{"start": round(10.0 + i * 0.1, 3), "end": round(10.05 + i * 0.1, 3),
+              "word": f"palabra{i}"} for i in range(4)]
+    transcript = {"language": "es", "language_probability": 0.9,
+                  "segments": [{"start": 10.0, "end": 40.0,
+                                "text": " ".join(w["word"] for w in words), "words": words}]}
+    try:
+        pipeline.probe = lambda *a, **k: SimpleNamespace(
+            width=1920, height=1080, fps=30.0, duration=120.0, has_audio=True)
+        transcribe.transcribe = lambda *a, **k: transcript
+        pipeline.analyze.find_candidates = lambda *a, **k: [
+            Candidate(10.0, 40.0, 0.8,
+                      {"pico": 0.9, "habla": 0.7, "dinamica": 0.5, "lexico": 0.4},
+                      "momento de prueba")
+        ]
+        pipeline.metadata.build_metadata = lambda *a, **k: {
+            "title": "Titulo visual", "hook": "gancho", "summary": "resumen",
+            "caption": "caption", "hashtags": ["#test"], "cover_title": "PORTADA",
+        }
+        pipeline.subtitles.build_ass = lambda *a, **k: None
+        pipeline.render.render_clip = fake_render
+        pipeline.cover_module.generate_cover = fake_cover
+        pipeline.publish_clip = lambda *a, **k: {}
+        vision.analyze_clip_visuals = lambda *a, **k: {
+            "scene_summary": "persona riendo", "visual_hook": "risa total",
+            "visual_score": 0.5, "best_frame_index": 0, "best_frame_time": 12.0,
+        }
+
+        source = home / "fuente_visual.mp4"
+        source.write_bytes(b"FAKE" * 64)
+        cfg.analysis["vision_enabled"] = True
+        cfg.analysis["vision_weight"] = 0.20
+        clips = pipeline.process_video(source, cfg, log=QUIET)
+        check("process_video con vision genera el clip", len(clips) == 1)
+        check("clip del feed trae visual_context",
+              clips[0].get("visual_context") == "persona riendo risa total", str(clips[0].get("visual_context")))
+        check("clip del feed trae visual_score", clips[0].get("visual_score") == 0.5)
+        check("score combinado con vision_weight (0.8*0.8 + 0.5*0.2)",
+              abs(clips[0]["score"] - 0.74) < 1e-6, str(clips[0]["score"]))
+        check("portada recibio preferred_timestamp",
+              cover_calls and cover_calls[0].get("preferred_timestamp") == 12.0, str(cover_calls))
+        meta = json.loads((Path(clips[0]["folder"]) / "metadata.json").read_text(encoding="utf-8"))
+        check("metadata.json guarda visual_context", meta.get("visual_context") == "persona riendo risa total")
+        check("metadata.json guarda visual_score", meta.get("visual_score") == 0.5)
+        check("viral_breakdown suma visual", (meta.get("viral_breakdown") or {}).get("visual") == 0.5)
+        feed = gui._clip_summary(clips[0])
+        check("_clip_summary del clip real expone los campos",
+              feed["visual_context"] == "persona riendo risa total" and feed["visual_score"] == 0.5)
+        library = clips_module._payload({"id": clips[0]["id"], "path": clips[0]["path"],
+                                         "start": 10.0, "end": 40.0, "score": 0.74})
+        check("_payload del clip real expone los campos",
+              library["visual_context"] == "persona riendo risa total" and library["visual_score"] == 0.5)
+
+        # Sin vision: el clip no trae campos y los payloads degradan limpio.
+        cfg.analysis["vision_enabled"] = False
+        cover_calls.clear()
+        clips = pipeline.process_video(source, cfg, log=QUIET)
+        check("sin vision: clip sin visual_context", "visual_context" not in clips[0])
+        check("sin vision: portada sin preferred_timestamp",
+              cover_calls and cover_calls[0].get("preferred_timestamp") is None)
+        feed = gui._clip_summary(clips[0])
+        check("sin vision: feed degrada a '' y None",
+              feed["visual_context"] == "" and feed["visual_score"] is None)
+    finally:
+        pipeline.probe = saved["probe"]
+        transcribe.transcribe = saved["transcribe"]
+        pipeline.analyze.find_candidates = saved["find_candidates"]
+        pipeline.metadata.build_metadata = saved["build_metadata"]
+        pipeline.subtitles.build_ass = saved["build_ass"]
+        pipeline.render.render_clip = saved["render_clip"]
+        pipeline.cover_module.generate_cover = saved["generate_cover"]
+        pipeline.publish_clip = saved["publish_clip"]
+        vision.analyze_clip_visuals = saved["analyze_visuals"]
+        cfg.analysis["vision_enabled"] = False
+        cfg.analysis["vision_weight"] = 0.20
+
+
 def main() -> int:
     home = Path(tempfile.mkdtemp(prefix="coroclip-vision-"))
     os.environ["COROCLIP_HOME"] = str(home)
@@ -493,6 +633,7 @@ def main() -> int:
         test_metadata(home, cfg)
         test_cover(home, cfg)
         test_config_gui_cli(home, cfg)
+        test_clip_payloads(home, cfg)
         print(f"\n[ok] Vision backend: {len(CHECKS)} verificaciones pasaron.")
         return 0
     except Exception:

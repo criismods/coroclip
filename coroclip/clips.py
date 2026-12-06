@@ -37,6 +37,9 @@ def _payload(row: dict) -> dict:
         "source": row.get("source") or meta["source"] or "",
         "folder": str(folder),
         "created": row.get("created") or "",
+        # Vision IA: campos opcionales; clips viejos devuelven "" y None.
+        "visual_context": meta.get("visual_context", ""),
+        "visual_score": meta.get("visual_score"),
     }
 
 
