@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import http.client
 import json
 import mimetypes
 import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -20,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from types import SimpleNamespace
 
-from . import __version__, cover as cover_module, llm, narrator
+from . import __version__, cover as cover_module, llm, narrator, subtitles
 from .analyze import editorial_presets as resolve_presets
 from .clips import delete_clip, list_clips, load_clip, update_clip_metadata
 from .config import LLM_KEY, llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
@@ -222,6 +224,10 @@ class Hub:
                 "editorial_prompt": cfg.analysis.get("editorial_prompt"),
                 "duration_mode": cfg.analysis.get("duration_mode"),
                 "subtitle_style": cfg.render.get("subtitle_style"),
+                "subtitle_font": cfg.render.get("subtitle_font"),
+                "subtitle_color": cfg.render.get("subtitle_color"),
+                "subtitle_highlight": cfg.render.get("subtitle_highlight"),
+                "subtitle_emojis": bool(cfg.render.get("subtitle_emojis", False)),
                 "mode": cfg.publish.get("mode"),
                 "visibility": cfg.publish.get("visibility", "draft"),
                 "include_cover_frame": bool(cfg.publish.get("include_cover_frame", True)),
@@ -881,7 +887,23 @@ def render_status(cfg) -> dict:
         "watermark_scale": float(r.get("watermark_scale", 0.16)),
         "cover_style": str(r.get("cover_style", "viral")),
         "cover_badge": str(r.get("cover_badge", "")),
+        "subtitle_style": str(r.get("subtitle_style", "pop")),
+        "subtitle_font": str(r.get("subtitle_font", "Montserrat")),
+        "subtitle_color": str(r.get("subtitle_color", "#FFFFFF")),
+        "subtitle_highlight": str(r.get("subtitle_highlight", "#FFD60A")),
+        "subtitle_emojis": bool(r.get("subtitle_emojis", False)),
+        "subtitle_styles": list(subtitles.SUBTITLE_STYLES),
+        "has_local_fonts": bool(subtitles.local_font_files()),
     }
+
+
+def _valid_color(value) -> bool:
+    """Hex #RRGGBB (nuevo) o ASS &H00BBGGRR& (configs viejos)."""
+    text = str(value or "").strip()
+    return bool(
+        re.fullmatch(r"#?[0-9A-Fa-f]{6}", text)
+        or re.fullmatch(r"&H[0-9A-Fa-f]{6,8}&?", text)
+    )
 
 
 def save_render_settings(hub: Hub, payload: dict) -> dict:
@@ -899,6 +921,18 @@ def save_render_settings(hub: Hub, payload: dict) -> dict:
     if style not in ("viral", "meme", "clean"):
         raise ValueError("Estilo de portada desconocido")
 
+    # Subtitulos: los campos que no llegan en el payload conservan su valor
+    # actual (la interfaz vieja solo manda marca de agua/portada).
+    sub_style = str(payload.get("subtitle_style") or current.get("subtitle_style", "pop")).lower()
+    if sub_style not in subtitles.SUBTITLE_STYLES:
+        raise ValueError(f"Estilo de subtitulo desconocido: {sub_style}")
+    sub_font = str(payload.get("subtitle_font") or current.get("subtitle_font", "Montserrat")).strip() or "Montserrat"
+    sub_color = str(payload.get("subtitle_color") or current.get("subtitle_color", "#FFFFFF")).strip()
+    sub_highlight = str(payload.get("subtitle_highlight") or current.get("subtitle_highlight", "#FFD60A")).strip()
+    if not _valid_color(sub_color) or not _valid_color(sub_highlight):
+        raise ValueError("Color invalido: usa hex #RRGGBB (ej. #FFD60A)")
+    sub_emojis = bool(payload.get("subtitle_emojis", current.get("subtitle_emojis", False)))
+
     opacity = _float(payload.get("watermark_opacity"))
     scale = _float(payload.get("watermark_scale"))
     render_config = {
@@ -911,6 +945,11 @@ def save_render_settings(hub: Hub, payload: dict) -> dict:
         "watermark_scale": max(0.05, min(0.6, scale if scale is not None else 0.16)),
         "cover_style": style,
         "cover_badge": str(payload.get("cover_badge") or "").strip(),
+        "subtitle_style": sub_style,
+        "subtitle_font": sub_font,
+        "subtitle_color": sub_color,
+        "subtitle_highlight": sub_highlight,
+        "subtitle_emojis": sub_emojis,
     }
     path = save_render_overrides(hub.home, render_config)
     hub.cfg = load_config(hub.home)
@@ -1105,9 +1144,23 @@ def _log_internal(hub: Hub, text: str) -> None:
 
 
 class _Server(ThreadingHTTPServer):
-    """Servidor tolerante: ignora cortes de conexion normales del navegador."""
+    """Servidor tolerante: ignora cortes de conexion normales del navegador.
+
+    Sin reuso de direccion y con SO_EXCLUSIVEADDRUSE en Windows: dos GUIs no
+    pueden escuchar el mismo puerto con tokens distintos (la segunda falla
+    al arrancar en vez de robar las peticiones de la primera).
+    """
 
     daemon_threads = True
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
@@ -1541,7 +1594,34 @@ def _open_window(url: str):
     webbrowser.open(url)
 
 
+def _probe_existing_gui(port: int) -> bool:
+    """True si ya hay un CoroClip respondiendo en ese puerto (timeout corto).
+
+    Se pide la portada (no exige token) y se mira el header Server: asi un
+    programa ajeno ocupando el puerto no dispara el aviso de instancia unica.
+    """
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=1.5)
+        try:
+            conn.request("GET", "/")
+            response = conn.getresponse()
+            server = response.getheader("Server") or ""
+            response.read()
+            return server.startswith("CoroClipGUI")
+        finally:
+            conn.close()
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def run_gui(cfg, port: int = 8765, open_browser: bool = True, log=print):
+    # Instancia unica: si ya hay un CoroClip activo en el puerto, avisamos y
+    # salimos limpio (sin traceback ni un segundo servidor con otro token).
+    if _probe_existing_gui(int(port)):
+        log(f"[aviso] ya hay un CoroClip activo en http://127.0.0.1:{int(port)}/")
+        log("        usa esa ventana, o cerrala antes de abrir otra instancia.")
+        return
+
     web_dir = Path(__file__).resolve().parent / "web"
     index_file = web_dir / "index.html"
     if not index_file.exists():

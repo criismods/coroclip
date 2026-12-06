@@ -26,10 +26,10 @@ DEFAULTS = {
         "silence_db": -35,
         "scene_threshold": 0.32,
         "duration_mode": "dynamic",   # dynamic | fixed
-        "dynamic_min": 15,
-        "dynamic_max": 90,
-        "condense_over": 55,
-        "condense_target": 42,
+        "dynamic_min": 30,            # clips con historia completa (35-65 s naturales)
+        "dynamic_max": 85,
+        "condense_over": 80,          # evita jump-cuts innecesarios en clips de 35-65 s
+        "condense_target": 60,
         "editorial_preset": "mixto",  # mixto | humor | polemica | viral (compatibilidad)
         "editorial_presets": ["humor", "polemica", "viral"],  # enfoques activos a la vez
         "editorial_prompt": "",
@@ -55,15 +55,17 @@ DEFAULTS = {
         "layout": "blur",
         "normalize_audio": True,
         "subtitles": True,
-        "subtitle_style": "pop",      # pop | karaoke | box
-        "subtitle_font": "Arial Black",
+        "subtitle_style": "pop",      # pop | karaoke | box | hormozi | neon | minimal
+        "subtitle_font": "Montserrat",  # .ttf/.otf en coroclip/assets/fonts/ (fallback: bold del sistema)
         "subtitle_size": 78,
         "subtitle_margin_v": 480,
         "subtitle_outline": 6,
         "dynamic_edit": True,
         "subtitle_uppercase": True,
-        "subtitle_highlight": "&H0000FFFF",
-        "subtitle_primary": "&H00FFFFFF",
+        "subtitle_color": "#FFFFFF",      # hex #RRGGBB (o ASS &H00BBGGRR& de configs viejos)
+        "subtitle_highlight": "#FFD60A",  # hex #RRGGBB (o ASS &H00BBGGRR&)
+        "subtitle_emojis": False,         # emojis contextuales via IA (max 1 cada 2 lineas)
+        "subtitle_primary": "&H00FFFFFF",  # compat: configs viejos sin subtitle_color
         "hook": False,
         "hook_seconds": 3.0,
         "watermark_enabled": False,

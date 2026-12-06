@@ -149,6 +149,7 @@ def process_video(
                     offset=candidate.start,
                     limit=candidate.duration,
                     segments=segments or None,
+                    log=log,
                 )
 
             hook_text = meta["hook"] if cfg.render.get("hook") else ""
@@ -318,7 +319,7 @@ def process_summary(source, cfg, *, mode=None, platforms=None, target_duration=N
                 for word in narrator_words
             ]
             narration = {"segments": [{"words": subtitle_words}]}
-            ass_path = subtitles.build_ass(narration, folder / "subtitles.ass", cfg)
+            ass_path = subtitles.build_ass(narration, folder / "subtitles.ass", cfg, log=log)
 
         render.render_narrated_summary(
             source, beats, video_path, cfg,

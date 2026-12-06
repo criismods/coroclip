@@ -1,0 +1,20 @@
+Fuentes locales para subtitulos (opcional)
+==========================================
+
+Deja aca archivos .ttf / .otf de fuentes modernas para que los subtitulos
+se vean nivel CapCut/Submagic. Recomendadas (gratis, uso comercial):
+
+  - Montserrat  (Bold / ExtraBold)  -> estilo "hormozi" y "minimal"
+  - Poppins     (Bold / SemiBold)   -> estilo "minimal"
+  - Anton       (Regular)           -> estilo "hormozi" / "neon"
+
+Descargalas de Google Fonts (https://fonts.google.com) y copia los .ttf
+en esta carpeta. CoroClip las detecta solo y se las pasa a FFmpeg/libass
+con fontsdir; no hace falta instalarlas en Windows.
+
+Si la carpeta esta vacia, no pasa nada: se usan fuentes bold del sistema
+(Arial Black en Windows) y la fuente pedida en subtitle_font se degrada
+con un aviso suave en el log.
+
+La fuente se elige en config.toml -> [render] subtitle_font, o desde la
+configuracion de render (data/render_config.json).

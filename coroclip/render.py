@@ -107,14 +107,33 @@ def _hook_filter(text_file: Path, cfg, width: int) -> str:
     )
 
 
-def _post_chain(cfg, width: int, ass_path, hook_text: str, temp_dir: Path, stem: str, start_label: str):
+def _subtitle_fontsdir(cfg, log) -> str:
+    """fontsdir para libass: fuentes locales del proyecto si las hay.
+
+    Con .ttf/.otf en coroclip/assets/fonts/ se usa esa carpeta (Montserrat,
+    Poppins, Anton...). Si esta vacia, se degrada a las fuentes del sistema
+    con un aviso suave cuando la fuente pedida no esta disponible.
+    """
+    from . import subtitles
+
+    if subtitles.local_font_files():
+        return f":fontsdir='{filter_path(subtitles.local_fonts_dir())}'"
+    requested = str(cfg.render.get("subtitle_font") or "").strip()
+    resolved = subtitles.resolve_font(requested)
+    if requested and resolved.lower() != requested.lower():
+        log(f"[aviso] fuente '{requested}' no disponible; uso '{resolved}' del sistema.")
+    fonts = _fonts_dir()
+    return f":fontsdir='{filter_path(fonts)}'" if fonts else ""
+
+
+def _post_chain(cfg, width: int, ass_path, hook_text: str, temp_dir: Path, stem: str, start_label: str,
+                log=print):
     """Subtitulos + gancho. Devuelve (partes, etiqueta_de_salida)."""
     parts = []
     current = start_label
     index = 1
     if ass_path and Path(ass_path).exists():
-        fonts = _fonts_dir()
-        fonts_part = f":fontsdir='{filter_path(fonts)}'" if fonts else ""
+        fonts_part = _subtitle_fontsdir(cfg, log)
         parts.append(
             f"[{current}]subtitles=filename='{filter_path(ass_path)}'{fonts_part}[v{index}]"
         )
@@ -350,7 +369,7 @@ def _render_condensed(source: Path, segments, out_path: Path, cfg, info, *,
 
     chain = _layout_filter(info, cfg, width, height, layout).replace("[0:v]", "[vcat]", 1)
     parts.append(f"{chain},fps={fps},format=yuv420p[v0]")
-    post, current = _post_chain(cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0")
+    post, current = _post_chain(cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0", log=log)
     parts += post
     parts, current, wm_image = _watermark(
         cfg, width, parts, current, temp_dir, Path(out_path).stem, 1, log,
@@ -467,7 +486,7 @@ def render_narrated_summary(source, beats, out_path, cfg, *, ass_path=None, hook
     parts.append("".join(labels) + f"concat=n={len(beats)}:v=1:a=1[vcat][acat]")
     chain = _layout_filter(info, cfg, width, height, layout).replace("[0:v]", "[vcat]", 1)
     parts.append(f"{chain},fps={fps},format=yuv420p[v0]")
-    post, current = _post_chain(cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0")
+    post, current = _post_chain(cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0", log=log)
     parts += post
     parts, current, wm_image = _watermark(cfg, width, parts, current, temp_dir, Path(out_path).stem, len(inputs), log)
     if current != "vout":
@@ -548,7 +567,7 @@ def render_clip(
     chain = _layout_filter(info, cfg, width, height, layout)
     parts = [f"{chain},fps={fps},format=yuv420p[v0]"]
     post, current = _post_chain(
-        cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0"
+        cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0", log=log
     )
     parts += post
     parts, current, wm_image = _watermark(
@@ -730,7 +749,7 @@ def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text
 
     temp_dir = ensure_dir(Path(out_path).parent / ".tmp")
     post, current = _post_chain(
-        cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0"
+        cfg, width, ass_path, hook_text, temp_dir, Path(out_path).stem, "v0", log=log
     )
     parts = ["[0:v]null[v0]"] + post
     parts, current, wm_image = _watermark(

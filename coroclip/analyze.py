@@ -215,8 +215,8 @@ def _limits(cfg) -> tuple[float, float]:
     """Min/max de duracion segun el modo (dinamico o fijo)."""
     if str(cfg.analysis.get("duration_mode", "dynamic")).lower() == "dynamic":
         return (
-            float(cfg.analysis.get("dynamic_min", 15)),
-            float(cfg.analysis.get("dynamic_max", 90)),
+            float(cfg.analysis.get("dynamic_min", 30)),
+            float(cfg.analysis.get("dynamic_max", 85)),
         )
     return float(cfg.analysis["clip_min"]), float(cfg.analysis["clip_max"])
 
@@ -255,6 +255,26 @@ def _snap(candidate: Candidate, segments, silences, cfg, duration: float) -> Can
     if end > duration:
         end = duration
         start = max(0.0, end - min_len)
+
+    # Cierre limpio de frase: alinea los bordes al inicio/fin de oracion mas
+    # cercano en Whisper con un respiro (~0.25-0.35 s) para no cortar palabras
+    # a medias. Solo se aplica si respeta el min/max (y degrada en videos
+    # mas cortos que el minimo).
+    if segments:
+        eff_min = min(min_len, max(1.0, duration))
+        seg_starts = [float(s["start"]) for s in segments]
+        seg_ends = [float(s["end"]) for s in segments]
+        near_start = min(seg_starts, key=lambda x: abs(x - start))
+        if abs(near_start - start) <= 1.2:
+            probe = max(0.0, near_start - 0.25)
+            if eff_min <= end - probe <= max_len:
+                start = probe
+        near_end = min(seg_ends, key=lambda x: abs(x - end))
+        if abs(near_end - end) <= 1.5:
+            probe = min(duration, near_end + 0.30)
+            if eff_min <= probe - start <= max_len:
+                end = probe
+
     start = clamp(start, 0.0, max(0.0, duration - 1.0))
     end = clamp(end, start + 1.0, duration)
 
@@ -265,21 +285,58 @@ def _snap(candidate: Candidate, segments, silences, cfg, duration: float) -> Can
 
 
 def _dynamic_bounds(candidate: Candidate, segments, cfg, duration: float) -> Candidate:
-    """En modo dinamico, el clip sigue el inicio/fin natural del momento."""
+    """En modo dinamico, el clip sigue el inicio/fin natural del momento.
+
+    Apunta a 35-65 s con historia completa (gancho + desarrollo + remate):
+    si la frase caliente es corta, agrega las oraciones vecinas sin saltar
+    huecos grandes. En videos cortos (< 30 s) degrada al rango disponible.
+    """
     if not segments or candidate.duration <= 0:
         return candidate
     min_len, max_len = _limits(cfg)
+    ordered = sorted(segments, key=lambda s: float(s["start"]))
     peak = candidate.start + candidate.duration * 0.5
-    hot = None
-    for segment in segments:
-        if float(segment["start"]) <= peak <= float(segment["end"]):
-            hot = segment
-            break
-    if hot is None:
+    # Oracion caliente: la que contiene el pico o, si el pico cae en una
+    # pausa entre frases, la mas cercana (nunca se pierde el momento).
+    hot_index = None
+    best_distance = None
+    for index, segment in enumerate(ordered):
+        seg_start, seg_end = float(segment["start"]), float(segment["end"])
+        distance = 0.0 if seg_start <= peak <= seg_end else min(abs(peak - seg_start), abs(peak - seg_end))
+        if best_distance is None or distance < best_distance:
+            best_distance, hot_index = distance, index
+    if hot_index is None:
         return candidate
 
+    ideal_low = min(35.0, max_len, max(1.0, duration))
+    ideal_high = max(ideal_low, min(65.0, max_len, duration))
+    hot = ordered[hot_index]
     start = float(hot["start"]) - 0.25
     end = float(hot["end"]) + 0.35
+
+    # Historia completa: extiende con frases siguientes (y anteriores si
+    # hace falta) hasta entrar en el rango natural, siempre dentro del video.
+    index = hot_index
+    while end - start < ideal_low and index + 1 < len(ordered):
+        nxt = ordered[index + 1]
+        nxt_end = float(nxt["end"]) + 0.35
+        if nxt_end > duration or nxt_end - start > ideal_high:
+            break
+        if float(nxt["start"]) - end > 2.0:  # hueco grande: otra conversacion
+            break
+        end = nxt_end
+        index += 1
+    index = hot_index
+    while end - start < ideal_low and index - 1 >= 0:
+        prev = ordered[index - 1]
+        prev_start = float(prev["start"]) - 0.25
+        if prev_start < 0.0 or end - prev_start > ideal_high:
+            break
+        if start - float(prev["end"]) > 2.0:
+            break
+        start = prev_start
+        index -= 1
+
     if end - start < min_len:
         start = min(start, candidate.start)
         end = max(end, candidate.end)
@@ -370,11 +427,11 @@ def _energy_scorer(times, values):
 
 def _condense(candidate, segments, silences, cfg, times, values):
     """Quita silencios y partes flojas hasta acercarse a condense_target."""
-    condense_over = float(cfg.analysis.get("condense_over", 55))
+    condense_over = float(cfg.analysis.get("condense_over", 80))
     # Un clip corto ya dura lo que debe: condensarlo solo empeora el resultado.
     if candidate.duration <= condense_over:
         return []
-    target = float(cfg.analysis.get("condense_target", 42))
+    target = float(cfg.analysis.get("condense_target", 60))
     chunks = []
     for segment in segments or []:
         start = max(candidate.start, float(segment["start"]))
@@ -420,7 +477,7 @@ def _condense(candidate, segments, silences, cfg, times, values):
 
 
 def _finalize(candidates, cfg, transcript, silences, times, values, log):
-    condense_over = float(cfg.analysis.get("condense_over", 55))
+    condense_over = float(cfg.analysis.get("condense_over", 80))
     segments = (transcript or {}).get("segments", [])
     for candidate in candidates:
         if not candidate.segments and candidate.duration > condense_over:
@@ -505,6 +562,23 @@ def _llm_candidates(cfg, transcript, duration, times, values, scene_list, segmen
     min_len, max_len = _limits(cfg)
     found = []
 
+    # Duracion natural: historia completa de 35-65 s cuando el video da para
+    # eso; en videos cortos se degrada al rango disponible sin cortar frases.
+    if duration >= 30.0 and max_len >= 20.0:
+        ideal_low = min(35.0, max_len)
+        ideal_high = max(ideal_low, min(65.0, max_len))
+        duration_hint = (
+            f"DURACION NATURAL: apunta a clips de {ideal_low:.0f} a {ideal_high:.0f} segundos "
+            "con historia completa (gancho + desarrollo + remate). Evita cortes secos de ~15 s "
+            "que pierden contexto: si la ventana tiene suficiente conversacion, incluye el "
+            "planteo, el desarrollo y el cierre de la idea. Empieza y termina donde la frase "
+            "este completa (no cortes una palabra ni una idea a la mitad).\n"
+        )
+    else:
+        duration_hint = (
+            "VIDEO CORTO: usa el rango disponible sin cortar frases ni palabras a la mitad.\n"
+        )
+
     for block in _transcript_blocks(transcript):
         system = "Sos un editor senior de videos virales para TikTok/Reels/Shorts. Respondes SOLO con JSON valido."
         user = (
@@ -515,6 +589,7 @@ def _llm_candidates(cfg, transcript, duration, times, values, scene_list, segmen
             "Elegi los mejores momentos para clips verticales. Devolve:\n"
             '{"clips":[{"start":0.0,"end":0.0,"score":0.0,"reason":"por que destaca",'
             '"keep_segments":[[0.0,0.0]]}]}\n'
+            f"{duration_hint}"
             f"Reglas: cada clip entre {min_len:.0f} y {max_len:.0f} segundos; score de 0 a 1; "
             "keep_segments solo si el momento es largo y conviene condensarlo (sub-rangos clave); "
             "usa solo tiempos que existan en la transcripcion; "
@@ -549,7 +624,7 @@ def _llm_candidates(cfg, transcript, duration, times, values, scene_list, segmen
                 sub_end = min(end, sub[1])
                 if sub_end - sub_start >= 0.4:
                     keep.append((round(sub_start, 2), round(sub_end, 2)))
-            condense_over = float(cfg.analysis.get("condense_over", 55))
+            condense_over = float(cfg.analysis.get("condense_over", 80))
             # keep_segments solo tiene sentido en momentos largos que se condensan.
             if len(keep) > 1 and (end - start) > condense_over:
                 candidate.segments = sorted(keep)
@@ -697,7 +772,7 @@ def find_candidates(path: Path, cfg, transcript=None, duration: float | None = N
             max_end = min(duration, start + max_len)
             for segment in sorted(segments, key=lambda s: float(s["end"])):
                 seg_end = float(segment["end"])
-                if end - 0.2 <= seg_end <= min(max_end, end + 2.5):
+                if end - 0.2 <= seg_end <= min(max_end, end + 3.5):
                     end = seg_end
                     break
         conflict = False
