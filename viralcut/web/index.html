@@ -1,0 +1,2413 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="vc-token" content="__TOKEN__">
+<title>ViralCut</title>
+<style>
+  :root{
+    --bg:#07090f; --bg2:#0b0e17;
+    --panel:rgba(17,22,35,.78); --panel2:rgba(22,29,46,.84);
+    --border:rgba(255,255,255,.075); --border2:rgba(255,255,255,.13);
+    --text:#eef2fb; --muted:#8e9bb5;
+    --accent:#8466ff; --accent2:#19d3ff;
+    --ok:#2ee6a8; --warn:#ffb020; --danger:#ff5c7a;
+    --shadow:0 20px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1100px 620px at 82% -12%, rgba(132,102,255,.15), transparent 62%),
+      radial-gradient(850px 560px at -8% 108%, rgba(25,211,255,.09), transparent 58%),
+      radial-gradient(700px 420px at 45% 15%, rgba(132,102,255,.04), transparent 65%),
+      var(--bg);
+    background-attachment:fixed;
+    color:var(--text);
+    font:13.5px/1.55 "Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+    letter-spacing:.01em;
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+  }
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .app{display:flex;min-height:100vh}
+
+  /* ---------- Sidebar ---------- */
+  .sidebar{
+    width:244px; flex:0 0 244px; padding:22px 16px 18px; display:flex; flex-direction:column; gap:20px;
+    background:linear-gradient(180deg, rgba(14,18,30,.88), rgba(7,9,15,.94));
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    border-right:1px solid var(--border);
+    box-shadow:inset -1px 0 0 rgba(255,255,255,.025);
+    position:sticky; top:0; height:100vh; z-index:10;
+  }
+  .brand{display:flex;align-items:center;gap:12px;padding:4px 8px 14px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .logo{
+    width:42px;height:42px;border-radius:13px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--accent) 0%,#6384ff 55%,var(--accent2) 100%);
+    color:#06080e;font-weight:900;font-size:15px;letter-spacing:.6px;
+    box-shadow:0 8px 24px rgba(132,102,255,.38), inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  .brand b{display:block;font-size:17.5px;font-weight:800;letter-spacing:-.2px;color:#fff}
+  .brand small{color:var(--muted);font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:1.6px}
+  nav{display:flex;flex-direction:column;gap:5px}
+  nav button{
+    position:relative;display:flex;align-items:center;gap:11px;width:100%;padding:11px 14px;border-radius:12px;
+    background:transparent;border:1px solid transparent;color:var(--muted);text-align:left;font-weight:600;font-size:13.5px;
+    transition:background .18s ease,color .18s ease,border-color .18s ease,transform .15s ease;
+  }
+  nav button:hover{background:rgba(255,255,255,.045);color:var(--text)}
+  nav button.active{
+    background:linear-gradient(90deg,rgba(132,102,255,.22),rgba(25,211,255,.07));
+    border-color:rgba(132,102,255,.38);color:#fff;
+    box-shadow:0 6px 20px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  nav button.active::before{
+    content:"";position:absolute;left:-1px;top:8px;bottom:8px;width:3px;border-radius:0 4px 4px 0;
+    background:linear-gradient(180deg,var(--accent),var(--accent2));
+    box-shadow:0 0 10px rgba(132,102,255,.8);
+  }
+  nav button .ico{width:20px;text-align:center;font-size:15.5px;filter: saturate(1.1)}
+  nav .badge{
+    margin-left:auto;background:rgba(132,102,255,.22);border:1px solid rgba(132,102,255,.45);
+    color:#ddd6ff;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:700;
+  }
+  .sideFoot{
+    margin-top:auto;padding:13px 12px;border-radius:13px;
+    background:rgba(7,9,15,.55);border:1px solid var(--border);
+    display:flex;flex-direction:column;gap:7px;
+  }
+  .envRow{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;font-weight:500}
+  .dot{width:7px;height:7px;border-radius:50%;background:#4a5468;box-shadow:0 0 0 3px rgba(255,255,255,.03);flex:0 0 7px}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(46,230,168,.14), 0 0 10px rgba(46,230,168,.65)}
+  .dot.bad{background:var(--danger);box-shadow:0 0 0 3px rgba(255,92,122,.14), 0 0 10px rgba(255,92,122,.6)}
+  .sideFoot .ver{color:#5e6a85;font-size:11px;font-weight:600;margin-top:2px;letter-spacing:.3px}
+
+  /* ---------- Main ---------- */
+  .main{flex:1;min-width:0;padding:28px 34px 60px;max-width:1540px;margin:0 auto;width:100%}
+  @media (max-width:768px){.main{padding:20px 16px 44px}}
+  .topbar{
+    display:flex;align-items:flex-start;justify-content:space-between;gap:18px;
+    margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid rgba(255,255,255,.06);
+  }
+  .topbar h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.5px;color:#fff}
+  .topbar p{margin:5px 0 0;color:var(--muted);font-size:13.5px}
+  .topActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;
+    font-size:11.5px;font-weight:600;letter-spacing:.15px;
+    border:1px solid var(--border2);color:#b6c2d9;background:rgba(255,255,255,.035);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.05);white-space:nowrap;
+  }
+  .chip.ok{color:#b8ffe6;border-color:rgba(46,230,168,.38);background:rgba(46,230,168,.10)}
+  .chip.warn{color:#ffe0a8;border-color:rgba(255,176,32,.38);background:rgba(255,176,32,.10)}
+  .chip.bad{color:#ffc4cf;border-color:rgba(255,92,122,.40);background:rgba(255,92,122,.10)}
+  .chip.run{color:#e0d9ff;border-color:rgba(132,102,255,.50);background:rgba(132,102,255,.15);box-shadow:0 0 18px rgba(132,102,255,.18)}
+  .pulse{width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 8px var(--accent2);animation:pulse 1.15s infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.72)}}
+
+  .banner{
+    display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:14px;margin-bottom:20px;
+    border:1px solid rgba(255,176,32,.38);
+    background:linear-gradient(90deg,rgba(255,176,32,.14),rgba(255,176,32,.03));
+    box-shadow:0 12px 32px rgba(0,0,0,.35);
+  }
+  .banner b{color:#ffe2ad}
+  .banner .grow{flex:1}
+  .banner.ok{border-color:rgba(46,230,168,.35);background:linear-gradient(90deg,rgba(46,230,168,.12),transparent)}
+
+  /* ---------- Panels ---------- */
+  .grid2{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:20px;align-items:start}
+  @media (max-width:1080px){.grid2{grid-template-columns:1fr}}
+  .panel{
+    background:linear-gradient(180deg,var(--panel2),var(--panel));
+    backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+    border:1px solid var(--border);border-radius:var(--radius);padding:20px;
+    box-shadow:var(--shadow);
+  }
+  .panel + .panel{margin-top:20px}
+  .panelHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+  .panelHead h3{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.2px;color:#fff}
+  .muted{color:var(--muted)}
+  .hint{color:var(--muted);font-size:12.5px;line-height:1.55;margin:10px 0 0}
+
+  .tabs{
+    display:flex;gap:6px;padding:4px;background:rgba(7,9,15,.78);
+    border:1px solid var(--border);border-radius:13px;margin-bottom:18px;
+  }
+  .tabs button{
+    flex:1;padding:9px 13px;border-radius:9px;border:0;background:transparent;
+    color:var(--muted);font-weight:600;font-size:13px;transition:.16s ease;
+  }
+  .tabs button:hover{color:var(--text)}
+  .tabs button.active{
+    background:linear-gradient(180deg,rgba(132,102,255,.24),rgba(132,102,255,.14));
+    color:#fff;box-shadow:inset 0 0 0 1px rgba(132,102,255,.42), 0 4px 14px rgba(0,0,0,.3);
+  }
+
+  .dropzone{
+    border:1.5px dashed rgba(142,155,181,.28);border-radius:15px;padding:22px 20px;text-align:center;
+    background:
+      radial-gradient(420px 140px at 50% 0%,rgba(132,102,255,.13),transparent 70%),
+      rgba(7,9,15,.45);
+    transition:border-color .18s ease,background .18s ease,transform .18s ease;position:relative;
+  }
+  .dropzone:hover{border-color:rgba(132,102,255,.45);background:radial-gradient(420px 140px at 50% 0%,rgba(132,102,255,.17),transparent 70%),rgba(7,9,15,.6)}
+  .dropzone.drag{border-color:var(--accent);background:rgba(132,102,255,.14);transform:scale(1.005)}
+  .dropzone .dzIcon{
+    width:44px;height:44px;margin:0 auto 8px;border-radius:12px;display:grid;place-items:center;
+    background:rgba(132,102,255,.14);border:1px solid rgba(132,102,255,.32);
+    font-size:20px;color:#bdb0ff;box-shadow:0 8px 20px rgba(0,0,0,.25);
+  }
+  .dropzone b{display:block;font-size:14.5px;color:#fff;margin-bottom:2px}
+  .dropzone span{color:var(--muted);font-size:12.5px}
+  .dropzone .row{justify-content:center;margin-top:12px}
+  .uploadBar{height:6px;border-radius:999px;background:#070a11;overflow:hidden;margin-top:14px;display:none;border:1px solid var(--border)}
+  .uploadBar.on{display:block}
+  .uploadBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .15s}
+
+  /* ---------- Form Controls ---------- */
+  .field{display:flex;flex-direction:column;gap:6px;margin-top:13px}
+  .field > span{font-size:12px;color:#aab6ce;font-weight:600;letter-spacing:.2px}
+  input[type=text],input[type=number],input[type=url],input[type=password],select,textarea{
+    width:100%;padding:10.5px 13px;border-radius:11px;border:1px solid var(--border2);
+    background:rgba(8,11,18,.82);color:var(--text);outline:none;
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.35);
+    transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
+  }
+  textarea{resize:vertical;line-height:1.5}
+  input:hover,select:hover,textarea:hover{border-color:rgba(255,255,255,.22)}
+  input:focus,select:focus,textarea:focus{
+    border-color:rgba(132,102,255,.75);
+    background:rgba(10,14,24,.95);
+    box-shadow:0 0 0 3px rgba(132,102,255,.18), inset 0 1px 2px rgba(0,0,0,.3);
+  }
+  input::placeholder,textarea::placeholder{color:#56617a}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .row.end{justify-content:flex-end}
+  .options{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:16px}
+  @media (max-width:640px){.options{grid-template-columns:1fr}}
+  .options .field{margin-top:0}
+  .options .field.wide,.field.wide{grid-column:1/-1}
+  .subTitle{
+    margin:24px 0 4px;padding-top:16px;border-top:1px solid rgba(255,255,255,.06);
+    font-size:12.5px;color:#d6e0f5;text-transform:uppercase;letter-spacing:.8px;font-weight:700;
+  }
+  .llmResult{margin-top:10px;font-size:12.5px;line-height:1.5}
+  .llmResult.ok{color:#7dffcb}
+  .llmResult.err{color:#ff9aae}
+  .modelInfo{
+    margin-top:8px;padding:11px 13px;border:1px solid var(--border);border-radius:12px;
+    background:rgba(7,10,17,.75);font-size:12px;line-height:1.6;color:var(--muted);
+  }
+  .modelInfo b{color:var(--text)}
+  .modelInfo .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .modelInfo .tag{padding:2px 9px;border-radius:999px;border:1px solid var(--border2);background:rgba(255,255,255,.03);font-size:11px;font-weight:600}
+  .modelInfo .tag.free{color:#7dffcb;border-color:rgba(125,255,203,.38);background:rgba(46,230,168,.08)}
+  .modelInfo .tag.pay{color:#ffd479;border-color:rgba(255,212,121,.35);background:rgba(255,176,32,.08)}
+
+  /* ---------- Pool Multi-API ---------- */
+  .poolRow{
+    border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:10px;
+    background:rgba(7,10,17,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .poolTop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .poolTop .switch b{color:#fff;font-size:13px}
+  .poolTop .btn{margin-left:auto}
+  .poolBadge{
+    padding:2px 9px;border-radius:999px;border:1px solid rgba(132,102,255,.45);
+    background:rgba(132,102,255,.12);color:#cfc4ff;font-size:10.5px;font-weight:700;letter-spacing:.3px;
+    white-space:nowrap;
+  }
+  .poolCount{font-size:11.5px;white-space:nowrap}
+  .poolGrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+  @media (max-width:640px){.poolGrid{grid-template-columns:1fr}}
+  .poolGrid .field{margin-top:10px}
+  #poolResult{white-space:pre-line}
+
+  .switches{display:flex;gap:14px 18px;flex-wrap:wrap;margin-top:14px}
+  .switch{
+    display:inline-flex;align-items:center;gap:8px;color:#b8c3d9;font-size:13px;font-weight:500;
+    cursor:pointer;user-select:none;transition:color .15s;
+  }
+  .switch:hover{color:#fff}
+  .switch input{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+  .platforms{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+  .platforms label{
+    display:inline-flex;align-items:center;gap:6px;padding:6px 10px;
+    border:1px solid var(--border2);border-radius:10px;background:rgba(8,11,18,.75);
+    color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;user-select:none;
+    transition:border-color .16s,color .16s,background .16s,box-shadow .16s;
+  }
+  .platforms label:hover{border-color:rgba(255,255,255,.22);color:var(--text)}
+  .platforms input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+  .platforms label:has(input:checked){
+    border-color:rgba(132,102,255,.6);color:#fff;
+    background:linear-gradient(180deg,rgba(132,102,255,.20),rgba(132,102,255,.10));
+    box-shadow:0 4px 12px rgba(132,102,255,.15);
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    padding:10px 15px;border-radius:11px;border:1px solid var(--border2);
+    background:linear-gradient(180deg,#1c2337,#141a29);color:var(--text);
+    font-weight:600;font-size:13px;
+    box-shadow:0 4px 12px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.07);
+    transition:transform .15s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease,filter .16s ease;
+  }
+  .btn:hover:not(:disabled){
+    border-color:rgba(255,255,255,.24);
+    background:linear-gradient(180deg,#232c44,#182033);
+    transform:translateY(-1px);
+  }
+  .btn:active:not(:disabled){transform:translateY(0)}
+  .btn.primary{
+    border:1px solid rgba(255,255,255,.18);
+    background:linear-gradient(135deg,var(--accent) 0%,#5f7bff 55%,var(--accent2) 100%);
+    color:#06080f;font-weight:700;
+    box-shadow:0 10px 28px rgba(132,102,255,.34), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .btn.primary:hover:not(:disabled){
+    filter:brightness(1.08);
+    box-shadow:0 14px 34px rgba(132,102,255,.46), inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  .btn.big{width:100%;padding:12.5px 16px;margin-top:16px;font-size:14.5px;border-radius:12px}
+  .btn.danger{
+    border-color:rgba(255,92,122,.38);color:#ffc4cf;
+    background:linear-gradient(180deg,rgba(255,92,122,.14),rgba(255,92,122,.07));
+  }
+  .btn.danger:hover:not(:disabled){
+    border-color:rgba(255,92,122,.6);
+    background:linear-gradient(180deg,rgba(255,92,122,.22),rgba(255,92,122,.12));
+  }
+  .btn.ghost{
+    background:rgba(255,255,255,.025);border-color:var(--border);box-shadow:none;
+  }
+  .btn.ghost:hover:not(:disabled){
+    background:rgba(255,255,255,.07);border-color:var(--border2);
+  }
+  .btn.small{padding:6px 11px;font-size:12px;border-radius:9px}
+  .btn:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(.35);transform:none}
+
+  /* ---------- Console Log ---------- */
+  .log{
+    height:clamp(320px,52vh,560px);overflow:auto;
+    background:#06080e;border:1px solid var(--border);border-radius:13px;
+    padding:13px 15px;font:12px/1.6 "Cascadia Code",Consolas,"Courier New",monospace;color:#adb9d4;
+    box-shadow:inset 0 2px 8px rgba(0,0,0,.55);
+    white-space:pre-wrap;word-break:break-word;
+  }
+  .log .ok{color:#7dffcb}
+  .log .err{color:#ff9aae}
+  .log .info{color:#9fb2ff}
+  .log:empty::before{content:"Los mensajes del trabajo aparecen acá.";color:#4c5770}
+  .jobMeta{margin:6px 0 12px;font-size:12.5px}
+
+  /* ---------- Clips & Live Feed ---------- */
+  .panel:has(#feedCountCreate),
+  .panel:has(#feedCountLive){
+    border-color:rgba(132,102,255,.26);
+    background:
+      radial-gradient(700px 180px at 15% 0%,rgba(132,102,255,.10),transparent 70%),
+      linear-gradient(180deg,rgba(22,29,46,.88),rgba(15,20,32,.92));
+  }
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+  .toolbar input{flex:1;min-width:220px}
+  .clipsGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:18px}
+  #feedGridCreate,#feedGridLive{margin-top:14px}
+  .clipCard{
+    background:linear-gradient(180deg,rgba(24,31,49,.92),rgba(15,20,33,.96));
+    border:1px solid var(--border);border-radius:16px;overflow:hidden;
+    display:flex;flex-direction:column;
+    box-shadow:0 12px 30px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.06);
+    transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;
+  }
+  .clipCard:hover{
+    transform:translateY(-3px);
+    border-color:rgba(132,102,255,.48);
+    box-shadow:0 20px 44px rgba(0,0,0,.55), 0 0 24px rgba(132,102,255,.12);
+  }
+  .cover{position:relative;aspect-ratio:9/16;background:#070a12;overflow:hidden;border-bottom:1px solid var(--border)}
+  .cover::after{
+    content:"";position:absolute;inset:auto 0 0 0;height:42%;
+    background:linear-gradient(180deg,transparent,rgba(5,7,12,.82));pointer-events:none;
+  }
+  .cover img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+  .clipCard:hover .cover img{transform:scale(1.045)}
+  .cover .play{
+    position:absolute;inset:0;margin:auto;width:54px;height:54px;border-radius:50%;z-index:2;
+    border:1px solid rgba(255,255,255,.4);background:rgba(10,13,22,.62);color:#fff;font-size:18px;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    box-shadow:0 10px 26px rgba(0,0,0,.5);
+    display:grid;place-items:center;opacity:0;transform:scale(.92);
+    transition:opacity .18s ease,transform .18s ease,background .18s ease;
+  }
+  .clipCard:hover .cover .play{opacity:1;transform:scale(1)}
+  .cover .play:hover{background:var(--accent);border-color:#fff}
+  .cover .dur{
+    position:absolute;right:9px;bottom:9px;z-index:2;
+    background:rgba(7,9,15,.82);backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.14);padding:2px 8px;border-radius:7px;
+    font-size:11px;font-weight:700;letter-spacing:.2px;color:#eef2fb;
+  }
+  .clipBody{padding:14px;display:flex;flex-direction:column;gap:9px;flex:1}
+  .clipBody h4{
+    margin:0;font-size:13.8px;font-weight:700;line-height:1.38;color:#fff;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .clipMeta{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11.5px;flex-wrap:wrap}
+  .score{
+    color:#ddd6ff;background:rgba(132,102,255,.16);border:1px solid rgba(132,102,255,.35);
+    border-radius:6px;padding:1.5px 7px;font-weight:700;font-size:11px;
+  }
+  .feedSummary{
+    margin:0;color:#9aa7c2;font-size:12px;line-height:1.5;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .feedTags{display:flex;gap:5px;flex-wrap:wrap;margin-top:1px}
+  .feedTags .tag{
+    padding:2px 8.5px;border-radius:999px;
+    border:1px solid rgba(132,102,255,.32);
+    background:linear-gradient(180deg,rgba(132,102,255,.14),rgba(25,211,255,.05));
+    color:#d6ceff;font-size:11px;font-weight:600;white-space:nowrap;
+  }
+  .clipBody > .row .btn{width:100%;justify-content:center}
+  .clipActions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:auto;padding-top:4px}
+  .clipActions .btn{width:100%}
+  .clipActions .btn:last-child:nth-child(odd){grid-column:1/-1}
+  .empty{
+    padding:68px 20px;text-align:center;color:var(--muted);
+    background:rgba(13,17,28,.5);border:1px dashed var(--border2);border-radius:var(--radius);
+  }
+  .empty .big{font-size:44px;margin-bottom:10px;opacity:.78}
+
+  .kv{display:grid;grid-template-columns:190px 1fr;gap:10px 16px;font-size:13px;align-items:baseline}
+  @media (max-width:640px){.kv{grid-template-columns:1fr;gap:4px 0}}
+  .kv .k{color:var(--muted);font-weight:600}
+  .kv .v{word-break:break-word;color:#dde5f7}
+  .code{
+    font-family:"Cascadia Code",Consolas,monospace;background:rgba(7,9,15,.85);
+    border:1px solid var(--border2);border-radius:7px;padding:2px 7px;font-size:11.8px;color:#d6e0f8;
+  }
+
+  /* ---------- Modals ---------- */
+  .modal{
+    position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;
+    background:rgba(4,6,11,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  }
+  .modal[hidden]{display:none}
+  .modalBox{
+    width:min(760px,100%);max-height:92vh;overflow:auto;
+    background:linear-gradient(180deg,#181f33,#101523);
+    border:1px solid var(--border2);border-radius:20px;
+    box-shadow:0 32px 90px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.09);
+    padding:22px 24px;animation:modalIn .18s cubic-bezier(.2,.8,.2,1);
+  }
+  .modalBox.narrow{width:min(520px,100%)}
+  @keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+  .modalHead{
+    display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+    margin-bottom:16px;padding-bottom:13px;border-bottom:1px solid var(--border);
+  }
+  .modalHead h3{margin:0;font-size:17.5px;font-weight:700;letter-spacing:-.2px;color:#fff}
+  .modalHead .x{
+    border:1px solid var(--border2);background:rgba(8,11,18,.8);border-radius:10px;
+    width:34px;height:34px;color:var(--muted);transition:.15s;
+  }
+  .modalHead .x:hover{color:#fff;border-color:rgba(255,255,255,.28);background:#1b2336}
+  .player{width:100%;max-height:70vh;border-radius:14px;background:#000;display:block;border:1px solid var(--border)}
+
+  /* ---------- Toast ---------- */
+  #toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:80}
+  .toast{
+    min-width:250px;max-width:420px;padding:12px 16px;border-radius:13px;
+    border:1px solid var(--border2);
+    background:linear-gradient(180deg,rgba(25,33,52,.95),rgba(17,23,37,.95));
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    box-shadow:0 18px 42px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+    font-size:13px;animation:slide .22s ease;
+  }
+  .toast.ok{border-color:rgba(46,230,168,.45);box-shadow:0 18px 42px rgba(0,0,0,.55), 0 0 20px rgba(46,230,168,.12)}
+  .toast.err{border-color:rgba(255,92,122,.50);box-shadow:0 18px 42px rgba(0,0,0,.55), 0 0 20px rgba(255,92,122,.14)}
+  .toast b{display:block;margin-bottom:2px;color:#fff}
+  @keyframes slide{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
+
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#263048;border-radius:999px;border:2px solid #090c14}
+  ::-webkit-scrollbar-thumb:hover{background:#344162}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">VC</div>
+      <div><b>ViralCut</b><small>clips virales</small></div>
+    </div>
+    <nav>
+      <button data-view="create" class="active"><span class="ico">✂️</span> Crear</button>
+      <button data-view="live"><span class="ico">📡</span> Directo</button>
+      <button data-view="clips"><span class="ico">🎬</span> Clips <span class="badge" id="clipCount">0</span></button>
+      <button data-view="settings"><span class="ico">⚙️</span> Ajustes</button>
+    </nav>
+    <div class="sideFoot">
+      <div class="envRow"><span class="dot" id="dotFfmpeg"></span> ffmpeg</div>
+      <div class="envRow"><span class="dot" id="dotWhisper"></span> Whisper</div>
+      <div class="envRow"><span class="dot" id="dotLinks"></span> yt-dlp / streamlink</div>
+      <div class="ver" id="verLine">ViralCut</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="viewTitle">Crear clips</h1>
+        <p id="viewSub">Convertí un video en clips verticales con subtítulos.</p>
+      </div>
+      <div class="topActions">
+        <span class="chip" id="outChip" title="Carpeta de salida">output</span>
+        <button class="btn small" data-open="out">Abrir carpeta</button>
+      </div>
+    </header>
+
+    <div class="banner" id="banner" hidden>
+      <span style="font-size:20px">⚠️</span>
+      <div class="grow"><b>Falta ffmpeg.</b> <span class="muted">Sin ffmpeg no se pueden leer ni renderizar videos.</span></div>
+      <button class="btn primary small" id="btnSetup">Instalar ahora</button>
+    </div>
+
+    <!-- ================= CREAR ================= -->
+    <section id="view-create" class="view">
+      <div class="grid2">
+        <div class="panel">
+          <div class="tabs">
+            <button class="active" data-src="file">Archivo local</button>
+            <button data-src="url">Link de video</button>
+          </div>
+
+          <div id="src-file">
+            <div class="dropzone" id="dropzone">
+              <div class="dzIcon">⬆</div>
+              <b>Arrastrá un video acá</b>
+              <span>o elegí un archivo de tu PC</span>
+              <div class="row"><button class="btn" id="btnPick">Elegir video</button></div>
+              <div class="uploadBar" id="uploadBar"><i></i></div>
+            </div>
+            <label class="field">
+              <span>Ruta del video</span>
+              <input type="text" id="filePath" placeholder="C:\videos\mi_video.mp4">
+            </label>
+          </div>
+
+          <div id="src-url" hidden>
+            <label class="field">
+              <span>Link del video</span>
+              <input type="url" id="urlPath" placeholder="https://www.youtube.com/watch?v=...">
+            </label>
+            <p class="hint">YouTube, Twitch, Kick y casi cualquier sitio compatible con yt-dlp. Para un directo en vivo usá la pestaña <b>Directo</b>.</p>
+          </div>
+
+          <div class="options">
+            <label class="field wide"><span>Modo de creación</span>
+              <select id="createMode">
+                <option value="clips">Clips virales</option>
+                <option value="summary">Resumen narrado (Locutor IA)</option>
+              </select>
+            </label>
+            <label class="field clip-only-option"><span>Cantidad de clips</span><input type="number" id="optClips" min="1" max="30" value="5"></label>
+            <label class="field"><span>Duración ideal (s)</span><input type="number" id="optTarget" min="8" max="90" value="30"></label>
+            <label class="field"><span>Encuadre</span>
+              <select id="optLayout">
+                <option value="auto">Automático</option>
+                <option value="blur">Fondo desenfocado</option>
+                <option value="crop">Llenar pantalla</option>
+                <option value="fit">Barras negras</option>
+                <option value="face">Seguir la cara</option>
+              </select>
+            </label>
+            <label class="field"><span>Idioma del video</span>
+              <select id="optLanguage">
+                <option value="auto">Detectar automáticamente</option>
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+                <option value="pt">Portugués</option>
+                <option value="fr">Francés</option>
+              </select>
+            </label>
+            <label class="field"><span>Idioma de salida</span>
+              <select id="optOutputLanguage">
+                <option value="original">Original del video</option>
+                <option value="es">Traducir a español</option>
+                <option value="en">Traducir a inglés</option>
+                <option value="pt">Traducir a portugués</option>
+                <option value="fr">Traducir a francés</option>
+              </select>
+            </label>
+            <div class="field wide clip-only-option"><span>Enfoque viral (podés marcar varios a la vez)</span>
+              <div class="platforms" id="optPresets">
+                <label><input type="checkbox" value="humor" checked> Humor y reacciones</label>
+                <label><input type="checkbox" value="polemica" checked> Polémicas y discusiones</label>
+                <label><input type="checkbox" value="viral" checked> Alto potencial viral</label>
+              </div>
+            </div>
+            <label class="field clip-only-option"><span>Duración</span>
+              <select id="optDurationMode">
+                <option value="dynamic">Dinámica según el momento</option>
+                <option value="fixed">Fija</option>
+              </select>
+            </label>
+            <label class="field"><span>Estilo de subtítulos</span>
+              <select id="optSubStyle">
+                <option value="pop">Pop viral</option>
+                <option value="karaoke">Karaoke</option>
+                <option value="box">Caja</option>
+              </select>
+            </label>
+            <label class="field wide clip-only-option"><span>Qué momentos buscar (opcional)</span>
+              <input type="text" id="optPrompt" placeholder="Ej: cuando discuten por dinero o se ríen del reto">
+            </label>
+          </div>
+
+          <div class="options" id="narratorOptions" hidden>
+            <label class="field"><span>Estilo del locutor</span>
+              <select id="narratorStyle">
+                <option value="jocoso">Jocoso y divertido</option>
+                <option value="dramatico">Dramático</option>
+                <option value="informativo">Informativo</option>
+              </select>
+            </label>
+            <label class="field"><span>Voz del locutor</span>
+              <select id="narratorVoice"></select>
+            </label>
+            <label class="field"><span>Duración objetivo del resumen (s)</span>
+              <input type="number" id="narratorTarget" min="35" max="75" step="5" value="55">
+            </label>
+            <label class="field wide"><span>Instrucción para el guion (opcional)</span>
+              <input type="text" id="narratorPrompt" placeholder="Ej: destacar el giro final y mantener un tono cercano">
+            </label>
+          </div>
+
+          <div class="options">
+            <label class="field"><span>Publicación</span>
+              <select id="optMode">
+                <option value="local">Carpeta local (recomendado)</option>
+                <option value="none">Solo clips, no publicar</option>
+                <option value="dry-run">Probar APIs sin publicar</option>
+                <option value="api">Publicar por API</option>
+              </select>
+            </label>
+            <label class="field"><span>Estado de publicación</span>
+              <select id="optVisibility">
+                <option value="draft">Guardar como borrador</option>
+                <option value="public">Publicar en público</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>Redes (para local/api)</span>
+              <div class="platforms" id="optPlatforms">
+                <label><input type="checkbox" value="tiktok" checked> TikTok</label>
+                <label><input type="checkbox" value="instagram" checked> Instagram</label>
+                <label><input type="checkbox" value="facebook" checked> Facebook</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="switches">
+            <label class="switch"><input type="checkbox" id="optHook"> Gancho como texto al inicio</label>
+            <label class="switch"><input type="checkbox" id="optNoSubs"> Sin subtítulos</label>
+            <label class="switch"><input type="checkbox" id="optCoverFrame"> Incluir portada en el primer frame (TikTok)</label>
+          </div>
+
+          <button class="btn primary big" id="btnProcess">Generar clips</button>
+        </div>
+
+        <div class="panel">
+          <div class="panelHead"><h3>Trabajo</h3><span class="chip" id="jobStatus">inactivo</span></div>
+          <div class="jobMeta muted" id="jobMeta">Sin trabajo en curso.</div>
+          <div class="log" id="jobLog"></div>
+          <div class="row end" style="margin-top:12px">
+            <button class="btn danger small" id="btnStop" hidden>Detener</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:18px">
+        <div class="panelHead"><h3>Clips saliendo en tiempo real</h3><span class="chip" id="feedCountCreate">0</span></div>
+        <p class="hint" id="feedEmptyCreate">Mientras el trabajo corre, cada clip terminado aparece acá al instante, sin esperar a que termine todo.</p>
+        <div class="clipsGrid" id="feedGridCreate" hidden></div>
+      </div>
+    </section>
+
+    <!-- ================= DIRECTO ================= -->
+    <section id="view-live" class="view" hidden>
+      <div class="grid2">
+        <div class="panel">
+          <div class="panelHead"><h3>Mirar un directo</h3><span class="chip">streamlink + ffmpeg</span></div>
+          <label class="field">
+            <span>Link del directo</span>
+            <input type="url" id="liveUrl" placeholder="https://www.youtube.com/watch?v=... o https://www.twitch.tv/canal">
+          </label>
+          <div class="options">
+            <label class="field"><span>Minutos a mirar</span><input type="number" id="liveMinutes" min="1" max="600" value="10"></label>
+            <label class="field"><span>Máximo de clips</span><input type="number" id="liveClips" min="1" max="50" value="5"></label>
+            <label class="field"><span>Sensibilidad (0-1)</span><input type="number" id="liveSensitivity" min="0.1" max="0.99" step="0.01" value="0.65"></label>
+            <label class="field"><span>Espera entre clips (s)</span><input type="number" id="liveCooldown" min="0" max="600" value="30"></label>
+            <label class="field"><span>Corte de respaldo (s)</span><input type="number" id="liveFallback" min="20" max="900" value="60"></label>
+            <label class="field"><span>Encuadre</span>
+              <select id="liveLayout">
+                <option value="auto">Automático</option>
+                <option value="blur">Fondo desenfocado</option>
+                <option value="crop">Llenar pantalla</option>
+                <option value="fit">Barras negras</option>
+                <option value="face">Seguir la cara</option>
+              </select>
+            </label>
+            <label class="field"><span>Idioma del video</span>
+              <select id="liveLanguage">
+                <option value="auto">Detectar automáticamente</option>
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+                <option value="pt">Portugués</option>
+                <option value="fr">Francés</option>
+              </select>
+            </label>
+            <label class="field"><span>Idioma de salida</span>
+              <select id="liveOutputLanguage">
+                <option value="original">Original del video</option>
+                <option value="es">Traducir a español</option>
+                <option value="en">Traducir a inglés</option>
+                <option value="pt">Traducir a portugués</option>
+                <option value="fr">Traducir a francés</option>
+              </select>
+            </label>
+            <label class="field"><span>Duración</span>
+              <select id="liveDurationMode">
+                <option value="dynamic">Dinámica según el momento</option>
+                <option value="fixed">Fija</option>
+              </select>
+            </label>
+            <label class="field"><span>Estilo de subtítulos</span>
+              <select id="liveSubStyle">
+                <option value="pop">Pop viral</option>
+                <option value="karaoke">Karaoke</option>
+                <option value="box">Caja</option>
+              </select>
+            </label>
+            <div class="field wide"><span>Enfoque viral (podés marcar varios a la vez)</span>
+              <div class="platforms" id="livePresets">
+                <label><input type="checkbox" value="humor" checked> Humor y reacciones</label>
+                <label><input type="checkbox" value="polemica" checked> Polémicas y discusiones</label>
+                <label><input type="checkbox" value="viral" checked> Alto potencial viral</label>
+              </div>
+            </div>
+            <label class="field wide"><span>Qué momentos buscar (opcional)</span>
+              <input type="text" id="livePrompt" placeholder="Ej: cuando discuten por dinero o se ríen del reto">
+            </label>
+            <label class="field"><span>Publicación</span>
+              <select id="liveMode">
+                <option value="local">Carpeta local</option>
+                <option value="none">Solo clips</option>
+                <option value="dry-run">Probar APIs</option>
+                <option value="api">Publicar por API</option>
+              </select>
+            </label>
+            <label class="field"><span>Estado de publicación</span>
+              <select id="liveVisibility">
+                <option value="draft">Guardar como borrador</option>
+                <option value="public">Publicar en público</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>Redes del directo (para local/api)</span>
+              <div class="platforms" id="livePlatforms">
+                <label><input type="checkbox" value="tiktok" checked> TikTok</label>
+                <label><input type="checkbox" value="instagram" checked> Instagram</label>
+                <label><input type="checkbox" value="facebook" checked> Facebook</label>
+              </div>
+            </div>
+          </div>
+          <div class="switches">
+            <label class="switch"><input type="checkbox" id="liveCoverFrame"> Incluir portada en el primer frame (TikTok)</label>
+          </div>
+          <p class="hint">Si el audio del stream es muy parejo, bajá la sensibilidad a <b>0.55-0.6</b> o dejá el corte de respaldo en <b>60-90 s</b>.</p>
+          <button class="btn primary big" id="btnLiveStart">Empezar a mirar</button>
+        </div>
+
+        <div class="panel">
+          <div class="panelHead"><h3>Directo en curso</h3><span class="chip" id="liveStatus">inactivo</span></div>
+          <div class="jobMeta muted" id="liveMeta">Sin captura en curso.</div>
+          <div class="log" id="liveLog"></div>
+          <div class="row end" style="margin-top:12px">
+            <button class="btn danger small" id="btnLiveStop" hidden>Detener captura</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:18px">
+        <div class="panelHead"><h3>Clips saliendo en tiempo real</h3><span class="chip" id="feedCountLive">0</span></div>
+        <p class="hint" id="feedEmptyLive">Mientras la captura corre, cada clip terminado aparece acá al instante.</p>
+        <div class="clipsGrid" id="feedGridLive" hidden></div>
+      </div>
+    </section>
+
+    <!-- ================= CLIPS ================= -->
+    <section id="view-clips" class="view" hidden>
+      <div class="toolbar">
+        <input type="text" id="search" placeholder="Buscar por título, fuente o id...">
+        <button class="btn" id="btnRefresh">Actualizar</button>
+      </div>
+      <div class="clipsGrid" id="clipsGrid"></div>
+      <div class="empty" id="emptyClips" hidden>
+        <div class="big">🎬</div>
+        <b>Todavía no hay clips</b>
+        <p>Generá el primero desde la pestaña <b>Crear</b>.</p>
+      </div>
+    </section>
+
+    <!-- ================= AJUSTES ================= -->
+    <section id="view-settings" class="view" hidden>
+      <div class="panel">
+        <div class="panelHead"><h3>Entorno</h3><span class="chip" id="settingsChip"></span></div>
+        <div class="kv" id="settingsEnv"></div>
+        <div class="row" style="margin-top:16px">
+          <button class="btn small" data-open="out">Abrir output</button>
+          <button class="btn small" data-open="data">Abrir data</button>
+          <button class="btn small" data-open="uploads">Abrir subidas</button>
+          <button class="btn small" data-open="config">Editar config.toml</button>
+          <button class="btn small danger" id="btnShutdown">Cerrar ViralCut</button>
+        </div>
+      </div>
+      <div class="panel" id="llmPanel">
+        <div class="panelHead"><h3>Motor de IA (Nube + Local)</h3><span class="chip" id="llmChip">desactivada</span></div>
+        <div class="switches">
+          <label class="switch"><input type="checkbox" id="llmEnabled"> Activar IA para títulos y hashtags</label>
+        </div>
+        <div class="options">
+          <label class="field"><span>Modo</span>
+            <select id="llmMode">
+              <option value="auto">Automático (con respaldo)</option>
+              <option value="pool">Pool Multi-API (rotar 8 APIs gratis + respaldo local)</option>
+              <option value="cloud">Solo Nube</option>
+              <option value="local">Solo Local</option>
+              <option value="off">Desactivado</option>
+            </select>
+          </label>
+          <label class="field" id="llmPriorityField"><span>Prioridad (modo automático)</span>
+            <select id="llmPriority">
+              <option value="cloud">Primero Nube</option>
+              <option value="local">Primero Local</option>
+            </select>
+          </label>
+        </div>
+
+        <h4 class="subTitle">API en la nube</h4>
+        <div class="options">
+          <label class="field"><span>Preset</span>
+            <select id="llmPreset">
+              <option value="opencode_go">OpenCode Go</option>
+              <option value="opencode">OpenCode general (incluye modelos gratis)</option>
+              <option value="openai">OpenAI</option>
+              <option value="groq">Groq</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="gemini">Gemini</option>
+              <option value="custom">Personalizada</option>
+            </select>
+          </label>
+          <label class="field"><span>Modelo</span>
+            <input type="text" id="llmCloudModel" list="llmCloudModels" placeholder="gpt-4o-mini">
+            <datalist id="llmCloudModels"></datalist>
+          </label>
+          <label class="field wide"><span>Base URL</span><input type="text" id="llmCloudUrl" placeholder="https://api.openai.com/v1"></label>
+          <label class="field wide"><span>API Key <span class="muted" id="llmKeyHint"></span></span>
+            <input type="password" id="llmCloudKey" placeholder="Pegá una clave nueva (nunca se muestra la guardada)" autocomplete="off">
+          </label>
+          <div class="field wide" id="llmCloudPickerWrap" hidden>
+            <span>Modelos detectados — elegí uno de la lista</span>
+            <select id="llmCloudPicker"></select>
+            <div class="modelInfo" id="llmCloudModelInfo"></div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn small" id="btnLlmTestCloud">Probar API Nube</button>
+          <button class="btn small" id="btnLlmCloudModels">Detectar modelos</button>
+          <label class="switch"><input type="checkbox" id="llmClearKey"> Borrar la clave guardada al guardar</label>
+        </div>
+
+        <h4 class="subTitle">IA local (Ollama / LM Studio / llama.cpp)</h4>
+        <div class="options">
+          <label class="field wide"><span>Base URL</span><input type="text" id="llmLocalUrl" placeholder="http://localhost:11434/v1"></label>
+          <label class="field wide"><span>Modelo local (vacío = autodetectar)</span>
+            <input type="text" id="llmLocalModel" list="llmLocalModels" placeholder="llama3.1:8b">
+            <datalist id="llmLocalModels"></datalist>
+          </label>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn small" id="btnLlmModels">Detectar modelos</button>
+          <button class="btn small" id="btnLlmTestLocal">Probar IA Local</button>
+        </div>
+
+        <h4 class="subTitle">Pool Multi-API (Rotación gratuita)</h4>
+        <div id="poolSection">
+          <div class="switches" style="margin-top:8px">
+            <label class="switch"><input type="checkbox" id="poolEnabled" checked> Pool habilitado (solo participan los proveedores con clave)</label>
+          </div>
+          <div class="options">
+            <label class="field"><span>Estrategia</span>
+              <select id="poolStrategy">
+                <option value="round_robin">Repartir turnos (Round-Robin)</option>
+                <option value="cascade">Orden fijo (Cascada)</option>
+              </select>
+            </label>
+            <label class="field"><span>Timeout por proveedor (s)</span><input type="number" id="poolTimeout" min="3" max="120" step="1" value="25"></label>
+            <label class="field"><span>Cooldown normal (min)</span><input type="number" id="poolCooldown" min="1" max="1440" step="1" value="15"></label>
+            <label class="field"><span>Cooldown diario (min)</span><input type="number" id="poolDailyCooldown" min="1" max="2880" step="1" value="60"></label>
+            <label class="field"><span>Umbral texto largo (tokens)</span><input type="number" id="poolLongTokens" min="500" max="200000" step="100" value="6000"></label>
+            <label class="switch" style="margin-top:20px"><input type="checkbox" id="poolFallback" checked> Usar IA Local (Ollama) si todas las APIs están en pausa</label>
+          </div>
+
+          <div id="poolProviders">
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_gemini" checked><b>Google AI Studio</b></label>
+                <span class="poolBadge" id="poolLong_gemini" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_gemini">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_gemini"></span>
+                <button class="btn small" id="poolTest_gemini">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_gemini" placeholder="gemini-2.5-flash"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_gemini" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_groq" checked><b>Groq</b></label>
+                <span class="poolBadge" id="poolLong_groq" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_groq">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_groq"></span>
+                <button class="btn small" id="poolTest_groq">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_groq" placeholder="llama-3.3-70b-versatile"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_groq" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_mistral" checked><b>Mistral</b></label>
+                <span class="poolBadge" id="poolLong_mistral" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_mistral">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_mistral"></span>
+                <button class="btn small" id="poolTest_mistral">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_mistral" placeholder="mistral-small-latest"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_mistral" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_nvidia" checked><b>NVIDIA NIM</b></label>
+                <span class="poolBadge" id="poolLong_nvidia" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_nvidia">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_nvidia"></span>
+                <button class="btn small" id="poolTest_nvidia">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_nvidia" placeholder="meta/llama-3.3-70b-instruct"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_nvidia" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_sambanova" checked><b>SambaNova</b></label>
+                <span class="poolBadge" id="poolLong_sambanova" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_sambanova">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_sambanova"></span>
+                <button class="btn small" id="poolTest_sambanova">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_sambanova" placeholder="Meta-Llama-3.3-70B-Instruct"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_sambanova" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_github" checked><b>GitHub Models</b></label>
+                <span class="poolBadge" id="poolLong_github" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_github">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_github"></span>
+                <button class="btn small" id="poolTest_github">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_github" placeholder="openai/gpt-4o-mini"></label>
+                <label class="field"><span>API Key (token de GitHub)</span><input type="password" id="poolKey_github" autocomplete="off" placeholder="Pegá tu token (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_openrouter" checked><b>OpenRouter</b></label>
+                <span class="poolBadge" id="poolLong_openrouter" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_openrouter">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_openrouter"></span>
+                <button class="btn small" id="poolTest_openrouter">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_openrouter" placeholder="openrouter/free"></label>
+                <label class="field"><span>API Key</span><input type="password" id="poolKey_openrouter" autocomplete="off" placeholder="Pegá tu clave (se guarda solo en .env)"></label>
+              </div>
+            </div>
+            <div class="poolRow">
+              <div class="poolTop">
+                <label class="switch"><input type="checkbox" id="poolOn_cloudflare" checked><b>Cloudflare Workers AI</b></label>
+                <span class="poolBadge" id="poolLong_cloudflare" hidden>Ventana larga</span>
+                <span class="chip" id="poolState_cloudflare">Sin clave</span>
+                <span class="muted poolCount" id="poolCount_cloudflare"></span>
+                <button class="btn small" id="poolTest_cloudflare">Probar</button>
+              </div>
+              <div class="poolGrid">
+                <label class="field"><span>Modelo</span><input type="text" id="poolModel_cloudflare" placeholder="@cf/meta/llama-3.3-70b-instruct-fp8-fast"></label>
+                <label class="field"><span>Account ID</span><input type="text" id="poolAccount_cloudflare" autocomplete="off" placeholder="Tu Account ID de Cloudflare"></label>
+                <label class="field"><span>API Token</span><input type="password" id="poolKey_cloudflare" autocomplete="off" placeholder="Pegá tu token (se guarda solo en .env)"></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:14px">
+            <button class="btn primary" id="btnPoolSave">Guardar Pool y claves</button>
+            <button class="btn small" id="btnPoolTestAll">Probar todas las configuradas</button>
+            <button class="btn small" id="btnPoolReset">Reiniciar pausas</button>
+          </div>
+          <div class="llmResult" id="poolResult"></div>
+          <p class="hint">Las claves se guardan solo en <span class="code">.env</span> (acá solo se muestran los últimos 4 caracteres). Los ajustes del pool van a <span class="code">data/llm_config.json</span>; tu <span class="code">config.toml</span> no se modifica. Con textos largos, el pool prioriza los proveedores de <b>ventana larga</b>. Ante HTTP 429/5xx el proveedor descansa unos minutos y el trabajo sigue con el siguiente.</p>
+        </div>
+
+        <div class="row" style="margin-top:16px">
+          <button class="btn primary" id="btnLlmSave">Guardar configuración de IA</button>
+        </div>
+        <div class="llmResult" id="llmResult"></div>
+        <p class="hint">Se guarda en <span class="code">data/llm_config.json</span> y la clave en <span class="code">.env</span>. Tu <span class="code">config.toml</span> no se modifica. En modo <b>Automático</b>, si un motor falla se usa el otro.</p>
+      </div>
+      <div class="panel" id="wmPanel">
+        <div class="panelHead"><h3>Marca de agua y Portadas</h3><span class="chip" id="wmChip">desactivada</span></div>
+        <div class="switches">
+          <label class="switch"><input type="checkbox" id="wmEnabled"> Activar marca de agua en clips y portadas</label>
+        </div>
+        <div class="options">
+          <label class="field"><span>Modo</span>
+            <select id="wmMode">
+              <option value="text">Texto</option>
+              <option value="image">Imagen PNG</option>
+              <option value="both">Ambos (logo + texto)</option>
+            </select>
+          </label>
+          <label class="field"><span>Texto de la página</span><input type="text" id="wmText" placeholder="@tu_pagina"></label>
+          <label class="field"><span>Posición</span>
+            <select id="wmPosition">
+              <option value="top-right">Arriba a la derecha</option>
+              <option value="top-left">Arriba a la izquierda</option>
+              <option value="bottom-right">Abajo a la derecha</option>
+              <option value="bottom-left">Abajo a la izquierda</option>
+            </select>
+          </label>
+          <label class="field"><span>Opacidad (0.15 - 1)</span><input type="number" id="wmOpacity" min="0.15" max="1" step="0.05" value="0.75"></label>
+          <label class="field"><span>Tamaño respecto al ancho (0.05 - 0.6)</span><input type="number" id="wmScale" min="0.05" max="0.6" step="0.01" value="0.16"></label>
+          <label class="field"><span>Estilo de portada</span>
+            <select id="coverStyle">
+              <option value="viral">Viral llamativa</option>
+              <option value="meme">Meme</option>
+              <option value="clean">Limpia</option>
+            </select>
+          </label>
+          <label class="field"><span>Etiqueta de portada (opcional)</span><input type="text" id="coverBadge" placeholder="Vacío = según el enfoque"></label>
+          <label class="field wide"><span>Logo PNG/WEBP transparente</span>
+            <div class="row">
+              <button class="btn small" id="btnWmUpload">Subir logo</button>
+              <span class="muted" id="wmLogoInfo">sin logo</span>
+            </div>
+            <input type="file" id="wmFile" accept="image/png,image/webp" hidden>
+            <input type="text" id="wmImage" hidden>
+          </label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary" id="btnWmSave">Guardar marca de agua y portada</button>
+        </div>
+        <div class="llmResult" id="wmResult"></div>
+        <p class="hint">Se guarda en <span class="code">data/render_config.json</span>. Tu <span class="code">config.toml</span> no se modifica.</p>
+      </div>
+      <div class="panel">
+        <div class="panelHead"><h3>Temporales</h3><span class="chip" id="tempChip">calculando...</span></div>
+        <div class="kv" id="tempInfo"></div>
+        <div class="row" style="margin-top:16px">
+          <button class="btn small danger" id="btnCleanup">Limpiar temporales</button>
+        </div>
+        <p class="hint">Borra subidas, descargas y fragmentos de directos. <b>No toca tus clips</b>. Solo se puede limpiar si no hay un trabajo en curso.</p>
+      </div>
+      <div class="panel">
+        <div class="panelHead"><h3>Consejos rápidos</h3></div>
+        <div class="kv">
+          <div class="k">Gameplay</div><div class="v">Encuadre <span class="code">blur</span> o <span class="code">crop</span>. El modo cara recorta solo la facecam.</div>
+          <div class="k">Streamer de frente</div><div class="v">Encuadre <span class="code">face</span>: sigue la cara y la mantiene centrada.</div>
+          <div class="k">Audio parejo</div><div class="v">Bajá la sensibilidad a <span class="code">0.55</span> y el respaldo a <span class="code">60 s</span>.</div>
+          <div class="k">Primera vez</div><div class="v">El modelo de Whisper se descarga solo (~460 MB con <span class="code">small</span>).</div>
+          <div class="k">Publicar</div><div class="v">Empezá con <span class="code">local</span>: deja la carpeta lista en <span class="code">output/outbox</span>.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Player -->
+<div class="modal" id="playerModal" hidden>
+  <div class="modalBox">
+    <div class="modalHead">
+      <div><h3 id="playerTitle">Clip</h3><div class="muted" id="playerMeta"></div></div>
+      <button class="x" data-close="playerModal">✕</button>
+    </div>
+    <video class="player" id="playerVideo" controls playsinline></video>
+    <div class="row" style="margin-top:14px">
+      <a class="btn small" id="playerDownload" href="#" download>Descargar MP4</a>
+      <button class="btn small" id="playerFolder">Abrir carpeta</button>
+    </div>
+  </div>
+</div>
+
+<!-- Publicar -->
+<div class="modal" id="publishModal" hidden>
+  <div class="modalBox narrow">
+    <div class="modalHead">
+      <div><h3>Publicar clip</h3><div class="muted" id="publishTitle"></div></div>
+      <button class="x" data-close="publishModal">✕</button>
+    </div>
+    <label class="field"><span>Modo</span>
+      <select id="publishMode">
+        <option value="local">Carpeta local (recomendado)</option>
+        <option value="none">No publicar</option>
+        <option value="dry-run">Probar APIs sin publicar</option>
+        <option value="api">Publicar por API</option>
+      </select>
+    </label>
+    <div class="field">
+      <span>Redes</span>
+      <div class="platforms" id="publishPlatforms">
+        <label><input type="checkbox" value="tiktok" checked> TikTok</label>
+        <label><input type="checkbox" value="instagram" checked> Instagram</label>
+        <label><input type="checkbox" value="facebook" checked> Facebook</label>
+      </div>
+    </div>
+    <label class="field"><span>Estado de publicación</span>
+      <select id="publishVisibility">
+        <option value="draft">Guardar como borrador</option>
+        <option value="public">Publicar en público</option>
+      </select>
+    </label>
+    <div class="switches" style="margin-top:12px">
+      <label class="switch"><input type="checkbox" id="publishCoverFrame"> Incluir portada en el primer frame (TikTok)</label>
+    </div>
+    <p class="hint">El modo local copia el video y la portada a <b>output/outbox</b> listo para subir a mano.</p>
+    <p class="hint">En modo <b>Borrador</b>: TikTok sube el clip a tu <b>Inbox</b>, Facebook lo guarda como <b>Draft</b> e Instagram (sin borradores nativos) queda listo para subir en <b>output/outbox</b>.</p>
+    <div class="row end" style="margin-top:18px">
+      <button class="btn" data-close="publishModal">Cancelar</button>
+      <button class="btn primary" id="btnPublishDo">Publicar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Regenerar portada -->
+<div class="modal" id="coverModal" hidden>
+  <div class="modalBox narrow">
+    <div class="modalHead">
+      <div><h3>Regenerar portada</h3><div class="muted" id="coverClipTitle"></div></div>
+      <button class="x" data-close="coverModal">✕</button>
+    </div>
+    <label class="field"><span>Título jocoso de la portada</span>
+      <input type="text" id="coverTitleInput" placeholder="NO ESPERABA ESTA RESPUESTA">
+    </label>
+    <label class="field"><span>Estilo</span>
+      <select id="coverStyleInput">
+        <option value="viral">Viral llamativa</option>
+        <option value="meme">Meme</option>
+        <option value="clean">Limpia</option>
+      </select>
+    </label>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="btnCoverDo">Regenerar</button>
+    </div>
+    <div class="llmResult" id="coverResult"></div>
+  </div>
+</div>
+
+<!-- Editar texto y hashtags -->
+<div class="modal" id="editModal" hidden>
+  <div class="modalBox">
+    <div class="modalHead">
+      <div><h3>Editar texto y hashtags</h3><div class="muted" id="editClipTitle"></div></div>
+      <button class="x" data-close="editModal">✕</button>
+    </div>
+    <label class="field"><span>Título</span>
+      <input type="text" id="editTitle" placeholder="Título del clip">
+    </label>
+    <label class="field"><span>Título de portada (cover_title)</span>
+      <input type="text" id="editCoverTitle" placeholder="Titular jocoso para la portada">
+    </label>
+    <label class="field"><span>Resumen (summary)</span>
+      <textarea id="editSummary" rows="3" placeholder="1-2 frases que resumen el clip"></textarea>
+    </label>
+    <label class="field"><span>Hashtags (separados por espacio o coma)</span>
+      <input type="text" id="editHashtags" placeholder="#viral #parati #clips">
+    </label>
+    <label class="field"><span>Caption final</span>
+      <textarea id="editCaption" rows="4" placeholder="Dejalo vacío y se regenera con título + resumen + hashtags"></textarea>
+    </label>
+    <p class="hint">Se guarda al instante en el clip y en su <span class="code">metadata.json</span>. Con el caption vacío se arma solo con el título, el resumen y los hashtags.</p>
+    <div class="row end" style="margin-top:18px">
+      <button class="btn" data-close="editModal">Cancelar</button>
+      <button class="btn primary" id="btnEditDo">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = document.querySelector('meta[name="vc-token"]').content;
+const $ = (id) => document.getElementById(id);
+const S = { info:null, clips:[], jobId:null, jobTimer:null, liveJobId:null, source:"file", publishClip:null, loaded:false, llmLoaded:false, renderLoaded:false, coverClip:null };
+
+const VIEWS = {
+  create:{title:"Crear clips", sub:"Convertí un video en clips verticales con subtítulos."},
+  live:{title:"Directo en vivo", sub:"Mira un stream y corta los mejores momentos solo."},
+  clips:{title:"Clips generados", sub:"Reproducí, abrí la carpeta o publicá cada clip."},
+  settings:{title:"Ajustes", sub:"Estado del entorno y atajos de configuración."}
+};
+
+function esc(text){
+  return String(text ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmtDur(s){ s=Math.max(0,Math.round(Number(s)||0)); const m=Math.floor(s/60); return m ? `${m}:${String(s%60).padStart(2,"0")}` : `${s}s`; }
+function fmtDate(v){ if(!v) return ""; const d=new Date(v); return isNaN(d) ? v : d.toLocaleString(); }
+
+async function api(path, opts={}){
+  const headers = Object.assign({}, opts.headers||{});
+  if (opts.body && !headers["Content-Type"]) headers["Content-Type"]="application/json";
+  headers["X-Token"]=TOKEN;
+  const res = await fetch(path, Object.assign({}, opts, {headers}));
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+/* URLs de /media/ con token por query: <video>/<img> no mandan headers. */
+function mediaUrl(p){ return p + (p.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(TOKEN); }
+
+function toast(msg, kind="ok", title=""){
+  const el=document.createElement("div");
+  el.className=`toast ${kind}`;
+  el.innerHTML=`<b>${esc(title || (kind==="err"?"Error":"Listo"))}</b>${esc(msg)}`;
+  $("toast").appendChild(el);
+  setTimeout(()=>{el.style.opacity="0";el.style.transform="translateY(8px)";setTimeout(()=>el.remove(),250);}, kind==="err"?6000:3500);
+}
+
+/* ---------------- Navegación ---------------- */
+function showView(view){
+  if(!VIEWS[view]) view="create";
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.view===view));
+  document.querySelectorAll(".view").forEach(v=>v.hidden=true);
+  $("view-"+view).hidden=false;
+  $("viewTitle").textContent=VIEWS[view].title;
+  $("viewSub").textContent=VIEWS[view].sub;
+  if(view==="clips") refreshClips();
+  if(location.hash.slice(1)!==view) history.replaceState(null,"","#"+view);
+}
+
+document.querySelectorAll("nav button").forEach(btn=>{
+  btn.addEventListener("click", ()=>showView(btn.dataset.view));
+});
+window.addEventListener("hashchange", ()=>showView(location.hash.slice(1)));
+
+/* ---------------- Entorno ---------------- */
+async function refreshInfo(){
+  try{
+    const info=await api("/api/info");
+    S.info=info;
+    $("dotFfmpeg").className="dot "+(info.ffmpeg?"ok":"bad");
+    $("dotWhisper").className="dot "+(info.whisper?"ok":"bad");
+    $("dotLinks").className="dot "+((info.ytdlp&&info.streamlink)?"ok":"bad");
+    $("verLine").textContent="ViralCut "+info.version;
+    $("outChip").textContent=info.out;
+    $("outChip").title=info.out;
+    $("banner").hidden=!!info.ffmpeg;
+    if(!S.loaded){
+      const d=info.defaults||{};
+      if(d.clips) $("optClips").value=d.clips;
+      if(d.target) $("optTarget").value=Math.round(d.target);
+      if(d.layout){ $("optLayout").value=d.layout; $("liveLayout").value=d.layout; }
+      if(d.language) $("optLanguage").value=d.language;
+      if(d.output_language){ $("optOutputLanguage").value=d.output_language; $("liveOutputLanguage").value=d.output_language; }
+      applyEditorialDefaults(d.editorial_presets, d.editorial);
+      if(d.editorial_prompt!=null){ $("optPrompt").value=d.editorial_prompt; $("livePrompt").value=d.editorial_prompt; }
+      if(d.duration_mode){ $("optDurationMode").value=d.duration_mode; $("liveDurationMode").value=d.duration_mode; }
+      if(d.subtitle_style){ $("optSubStyle").value=d.subtitle_style; $("liveSubStyle").value=d.subtitle_style; }
+      if(d.mode) $("optMode").value=d.mode;
+      if(d.visibility){
+        const vis=d.visibility==="public"?"public":"draft";
+        $("optVisibility").value=vis;
+        $("liveVisibility").value=vis;
+      }
+      if(d.include_cover_frame!=null){
+        $("optCoverFrame").checked=!!d.include_cover_frame;
+        $("liveCoverFrame").checked=!!d.include_cover_frame;
+      }
+      const narrator=info.narrator||{};
+      if(narrator.style) $("narratorStyle").value=narrator.style;
+      if(narrator.target_duration) $("narratorTarget").value=narrator.target_duration;
+      if(Array.isArray(d.platforms)) ["optPlatforms","livePlatforms"].forEach(scope=>{
+        document.querySelectorAll(`#${scope} input`).forEach(i=>i.checked=d.platforms.includes(i.value));
+      });
+      if(d.live){
+        if(d.live.trigger_floor) $("liveSensitivity").value=d.live.trigger_floor;
+        if(d.live.cooldown!=null) $("liveCooldown").value=d.live.cooldown;
+        if(d.live.fallback_seconds!=null) $("liveFallback").value=d.live.fallback_seconds;
+      }
+      S.loaded=true;
+    }
+    renderSettings();
+    updateCreateMode();
+  }catch(e){ /* silencioso */ }
+}
+
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n<1024) return `${Math.round(n)} B`;
+  const units=["KB","MB","GB","TB"];
+  let i=-1;
+  do{ n/=1024; i++; }while(n>=1024 && i<units.length-1);
+  return `${n>=100?Math.round(n):n.toFixed(1)} ${units[i]}`;
+}
+
+function renderSettings(){
+  if(!S.info) return;
+  const i=S.info;
+  const row=(k,v)=>`<div class="k">${esc(k)}</div><div class="v">${v}</div>`;
+  $("settingsChip").textContent=i.ffmpeg?"todo listo":"falta ffmpeg";
+  $("settingsChip").className="chip "+(i.ffmpeg?"ok":"bad");
+  $("settingsEnv").innerHTML=[
+    row("ffmpeg", i.ffmpeg?"instalado":"falta"),
+    row("Whisper", i.whisper?`instalado (${esc(i.asr_model||"")})`:"no instalado"),
+    row("yt-dlp", i.ytdlp?"instalado":"no instalado"),
+    row("streamlink", i.streamlink?"instalado":"no instalado"),
+    row("OpenCV (caras)", i.opencv?"instalado":"no instalado"),
+    row("Carpeta de salida", `<span class="code">${esc(i.out)}</span>`),
+    row("Datos y caché", `<span class="code">${esc(i.data)}</span>`),
+    row("Config", `<span class="code">${esc(i.config_path)}</span>`)
+  ].join("");
+
+  const temp=i.temp||{folders:[],total_bytes:0,total_files:0};
+  $("tempChip").textContent=fmtBytes(temp.total_bytes);
+  $("tempChip").className="chip "+(temp.total_bytes>0?"":"ok");
+  $("tempInfo").innerHTML=[
+    ...(temp.folders||[]).map(f=>row(f.label||f.key, `${fmtBytes(f.bytes)} · ${f.files||0} archivo(s)`)),
+    row("Total", `<b>${fmtBytes(temp.total_bytes)}</b> en ${temp.total_files||0} archivo(s)`)
+  ].join("");
+  $("btnCleanup").disabled=(temp.total_files||0)===0;
+
+  if(i.llm && !S.llmLoaded) fillLlm(i); else updateLlmUI();
+  updatePoolProviders(i.llm?.pool?.providers||[]);
+  if(i.render && !S.renderLoaded) fillRender(i); else updateWmChip();
+}
+
+/* ---------------- Motor de IA (nube + local) ---------------- */
+function fillLlm(info){
+  const l=info.llm;
+  if(!l) return;
+  S.llmLoaded=true;
+  $("llmEnabled").checked=!!l.enabled;
+  $("llmMode").value=l.mode||"auto";
+  $("llmPriority").value=l.priority||"cloud";
+  $("llmPreset").value=l.cloud.preset||"custom";
+  $("llmCloudUrl").value=l.cloud.base_url||"";
+  $("llmCloudModel").value=l.cloud.model||"";
+  $("llmLocalUrl").value=l.local.base_url||"";
+  $("llmLocalModel").value=l.local.model||"";
+  $("llmKeyHint").textContent=l.cloud.has_api_key?`(guardada ${l.cloud.api_key_hint})`:"(sin clave guardada)";
+  $("llmCloudKey").value="";
+  $("llmClearKey").checked=false;
+  fillPool(info);
+  updateLlmUI();
+}
+
+function updateLlmUI(){
+  const on=$("llmEnabled").checked && $("llmMode").value!=="off";
+  $("llmChip").textContent=on?`activa · ${$("llmMode").value}`:"desactivada";
+  $("llmChip").className="chip "+(on?"ok":"");
+  $("llmPriorityField").hidden=$("llmMode").value!=="auto";
+}
+
+function llmForm(forSave){
+  const cfg={
+    enabled:$("llmEnabled").checked,
+    mode:$("llmMode").value,
+    priority:$("llmPriority").value,
+    timeout:S.info?.llm?.timeout||60,
+    cloud:{ preset:$("llmPreset").value, base_url:$("llmCloudUrl").value.trim(), model:$("llmCloudModel").value.trim() },
+    local:{ base_url:$("llmLocalUrl").value.trim(), model:$("llmLocalModel").value.trim() }
+  };
+  const key=$("llmCloudKey").value.trim();
+  if(key) cfg.api_key=key;             // sirve para probar antes de guardar
+  if(forSave && $("llmClearKey").checked) cfg.clear_api_key=true;
+  return cfg;
+}
+
+function llmMessage(text, ok){
+  const el=$("llmResult");
+  el.className="llmResult "+(ok===null?"":ok?"ok":"err");
+  el.textContent=text;
+}
+
+async function llmTest(target){
+  const btn=target==="cloud"?$("btnLlmTestCloud"):$("btnLlmTestLocal");
+  btn.disabled=true;
+  llmMessage("Probando conexión...", null);
+  try{
+    const r=await api("/api/llm/test",{method:"POST",body:JSON.stringify({target,config:llmForm(false)})});
+    const name=r.provider==="local"?"Local":"Nube";
+    llmMessage(`${r.ok?"OK":"Falló"} · ${name} · ${r.model||"sin modelo"} · ${r.latency_ms} ms · ${r.detail||""}`, r.ok);
+  }catch(e){ llmMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+}
+
+$("llmMode").addEventListener("change",updateLlmUI);
+$("llmEnabled").addEventListener("change",updateLlmUI);
+$("llmPreset").addEventListener("change",()=>{
+  const url=(S.info?.llm?.presets||{})[$("llmPreset").value];
+  if(url) $("llmCloudUrl").value=url;
+});
+$("btnLlmTestCloud").addEventListener("click",()=>llmTest("cloud"));
+$("btnLlmTestLocal").addEventListener("click",()=>llmTest("local"));
+
+$("btnLlmCloudModels").addEventListener("click",async ()=>{
+  const btn=$("btnLlmCloudModels");
+  btn.disabled=true;
+  llmMessage("Buscando modelos de la API...", null);
+  try{
+    const r=await api("/api/llm/local-models",{method:"POST",body:JSON.stringify({target:"cloud",config:llmForm(false)})});
+    const models=r.models||[];
+    S.cloudModelItems=r.items||[];
+    $("llmCloudModels").innerHTML=models.map(m=>`<option value="${esc(m)}"></option>`).join("");
+    let nota="";
+    const actual=$("llmCloudModel").value.trim();
+    if(S.cloudModelItems.length){
+      const ocultos=buildCloudPicker(S.cloudModelItems, actual);
+      const elegido=$("llmCloudPicker").value;
+      if(elegido && elegido!==actual){
+        $("llmCloudModel").value=elegido;
+        nota=` Elegí "${elegido}" porque "${actual||"(vacío)"}" no está en la lista.`;
+      }
+      if(ocultos) nota+=` (${ocultos} modelo(s) que no son de chat no se muestran)`;
+    }else if(models.length && !models.includes(actual)){
+      $("llmCloudModel").value=models[0];
+      nota=` Elegí "${models[0]}".`;
+    }
+    llmMessage(models.length?`${models.length} modelo(s) disponibles. Elegí en la lista desplegable para ver plan y precio.${nota}`:"No se pudieron listar modelos. Revisá la Base URL y la clave.", models.length>0);
+  }catch(e){ llmMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+});
+
+/* Lista de modelos de la nube con plan y precio */
+function buildCloudPicker(items, currentId){
+  const wrap=$("llmCloudPickerWrap");
+  const chat=items.filter(i=>i.is_chat!==false);
+  const ocultos=items.length-chat.length;
+  if(!chat.length){ wrap.hidden=true; return ocultos; }
+  const grupos={gratis:[],plan:[],otros:[]};
+  chat.forEach(i=>{
+    if(i.free) grupos.gratis.push(i);
+    else if(i.monthly_usage) grupos.plan.push(i);
+    else grupos.otros.push(i);
+  });
+  const texto=i=>`${i.id} · ${i.free?"gratis":(i.price_in!=null?`$${i.price_in}/$${i.price_out??0} por M`:"precio no informado")}`;
+  const opcion=i=>`<option value="${esc(i.id)}">${esc(texto(i))}</option>`;
+  let html="";
+  if(grupos.gratis.length) html+=`<optgroup label="Gratis">${grupos.gratis.map(opcion).join("")}</optgroup>`;
+  if(grupos.plan.length) html+=`<optgroup label="Con plan Go / suscripción">${grupos.plan.map(opcion).join("")}</optgroup>`;
+  if(grupos.otros.length) html+=`<optgroup label="Prepago / otros">${grupos.otros.map(opcion).join("")}</optgroup>`;
+  const picker=$("llmCloudPicker");
+  picker.innerHTML=html;
+  const ids=chat.map(i=>i.id);
+  picker.value=ids.includes(currentId)?currentId:ids[0];
+  wrap.hidden=false;
+  renderCloudModelInfo();
+  return ocultos;
+}
+
+function renderCloudModelInfo(){
+  const id=$("llmCloudPicker").value;
+  const item=(S.cloudModelItems||[]).find(i=>i.id===id);
+  const box=$("llmCloudModelInfo");
+  if(!item){ box.innerHTML=""; return; }
+  const tags=[];
+  tags.push(item.free?'<span class="tag free">Gratis</span>':(item.price_in!=null?'<span class="tag pay">De pago</span>':'<span class="tag">Precio no informado</span>'));
+  if(item.featured) tags.push('<span class="tag">Destacado</span>');
+  if(item.family) tags.push(`<span class="tag">${esc(item.family)}</span>`);
+  if(item.context) tags.push(`<span class="tag">Contexto ${Number(item.context).toLocaleString("es-AR")}</span>`);
+  const precio=item.free
+    ?"Sin costo por tokens"
+    :(item.price_in!=null?`Prepago: <b>$${item.price_in}</b> entrada / <b>$${item.price_out??0}</b> salida por millón de tokens`:"Precio no informado por la API");
+  let plan="";
+  if(item.monthly_usage){
+    const u=item.monthly_usage;
+    plan=`<br>Uso del plan por pedido: <b>Go ${esc(u.go??"-")}</b> · <b>Go Plus ${esc(u["go-plus"]??"-")}</b> · <b>Go Teams ${esc(u["go-teams"]??"-")}</b> <span class="muted">(menor número = rinde más)</span>`;
+  }else if(!item.free && item.price_in!=null){
+    plan="<br>Este modelo no figura con uso de plan: se tarifica como prepago.";
+  }
+  let apiNota="";
+  if(item.recommended_api && item.recommended_api!=="chat-completions"){
+    apiNota=`<br>El proveedor recomienda la API <b>${esc(item.recommended_api)}</b>; ViralCut usa <span class="code">chat/completions</span>. Si la prueba falla, elegí otro modelo.`;
+  }
+  if(item.catalog==="free"){
+    apiNota+=`<br><span class="muted">Del catálogo general de OpenCode. Si la cuota gratuita está agotada, la API responde 429: probá más tarde o usá un modelo del plan Go.</span>`;
+  }
+  box.innerHTML=`<b>${esc(item.name||item.id)}</b> <span class="code">${esc(item.id)}</span><br>${precio}${plan}${apiNota}${item.description?`<br>${esc(item.description)}`:""}<div class="tags">${tags.join("")}</div>`;
+}
+
+$("llmCloudPicker").addEventListener("change",()=>{
+  const id=$("llmCloudPicker").value;
+  $("llmCloudModel").value=id;
+  const item=(S.cloudModelItems||[]).find(i=>i.id===id);
+  if(item?.base_url){
+    // Cada modelo trae su catalogo: los gratuitos solo responden contra el
+    // catalogo general de OpenCode, no contra el de Go.
+    $("llmCloudUrl").value=item.base_url;
+    const match=Object.entries(S.info?.llm?.presets||{}).find(([,url])=>url===item.base_url);
+    if(match) $("llmPreset").value=match[0];
+  }
+  renderCloudModelInfo();
+});
+
+$("btnLlmModels").addEventListener("click",async ()=>{
+  const btn=$("btnLlmModels");
+  btn.disabled=true;
+  llmMessage("Buscando modelos locales...", null);
+  try{
+    const r=await api("/api/llm/local-models",{method:"POST",body:JSON.stringify({base_url:$("llmLocalUrl").value.trim()})});
+    const models=r.models||[];
+    $("llmLocalModels").innerHTML=models.map(m=>`<option value="${esc(m)}"></option>`).join("");
+    if(models.length && !$("llmLocalModel").value) $("llmLocalModel").value=models[0];
+    llmMessage(models.length?`${models.length} modelo(s): ${models.join(", ")}`:"No se detectaron modelos. ¿Está encendido Ollama o LM Studio?", models.length>0);
+  }catch(e){ llmMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+});
+
+$("btnLlmSave").addEventListener("click",async ()=>{
+  const btn=$("btnLlmSave");
+  btn.disabled=true; btn.textContent="Guardando...";
+  try{
+    const r=await api("/api/llm/config",{method:"POST",body:JSON.stringify(llmForm(true))});
+    S.llmLoaded=false;
+    await refreshInfo();
+    toast("Configuración de IA guardada","ok");
+    llmMessage(`Guardado en data/llm_config.json · ${r.llm?.cloud?.has_api_key?`clave ${r.llm.cloud.api_key_hint}`:"sin clave guardada"}`, true);
+  }catch(e){ llmMessage(e.message,false); toast(e.message,"err"); }
+  finally{ btn.disabled=false; btn.textContent="Guardar configuración de IA"; }
+});
+
+/* ---------------- Pool Multi-API (rotación gratuita) ---------------- */
+const POOL_IDS=["gemini","groq","mistral","nvidia","sambanova","github","openrouter","cloudflare"];
+const POOL_ENV={gemini:"GEMINI_API_KEY",groq:"GROQ_API_KEY",mistral:"MISTRAL_API_KEY",nvidia:"NVIDIA_API_KEY",sambanova:"SAMBANOVA_API_KEY",github:"GITHUB_MODELS_TOKEN",openrouter:"OPENROUTER_API_KEY",cloudflare:"CF_API_TOKEN"};
+
+function fillPool(info){
+  const p=info?.llm?.pool;
+  if(!p) return;
+  $("poolEnabled").checked=p.enabled!==false;
+  $("poolStrategy").value=p.strategy||"round_robin";
+  $("poolTimeout").value=p.timeout??25;
+  $("poolCooldown").value=p.cooldown_minutes??15;
+  $("poolDailyCooldown").value=p.daily_cooldown_minutes??60;
+  $("poolLongTokens").value=p.long_context_tokens??6000;
+  $("poolFallback").checked=p.fallback_to_local!==false;
+  (p.providers||[]).forEach(e=>{
+    const on=$("poolOn_"+e.id); if(on) on.checked=!!e.enabled;
+    const model=$("poolModel_"+e.id); if(model) model.value=e.model||"";
+    const key=$("poolKey_"+e.id);
+    if(key){
+      key.value="";
+      key.placeholder=e.has_key?`${e.key_hint} (guardada — pegá una nueva para cambiar)`:"Pegá tu clave (se guarda solo en .env)";
+    }
+    if(e.id==="cloudflare"){
+      const acc=$("poolAccount_cloudflare");
+      if(acc){ acc.value=""; acc.placeholder=e.has_account_id?"Guardado — pegá uno nuevo para cambiar":"Tu Account ID de Cloudflare"; }
+    }
+  });
+  updatePoolProviders(p.providers||[]);
+}
+
+function updatePoolProviders(entries){
+  (entries||[]).forEach(e=>{
+    const chip=$("poolState_"+e.id);
+    if(!chip) return;
+    let text="Apagado", cls="";
+    if(!e.enabled){ text="Desactivado"; }
+    else if(e.state==="ready"){ text="Listo"; cls="ok"; }
+    else if(e.state==="cooldown"){ text=`En pausa ${Math.max(1,Math.ceil((e.cooldown_remaining_s||0)/60))} min`; cls="warn"; }
+    else if(e.state==="disabled"){ text="Clave inválida"; cls="bad"; }
+    else if(e.state==="unconfigured"){ text=(e.has_key&&e.has_account_id===false)?"Sin Account ID":"Sin clave"; }
+    chip.textContent=text;
+    chip.className="chip "+cls;
+    chip.title=e.reason||e.model||"";
+    const count=$("poolCount_"+e.id);
+    if(count) count.textContent=`${e.ok_count||0} ok / ${e.fail_count||0} fallos`;
+    const badge=$("poolLong_"+e.id);
+    if(badge) badge.hidden=!e.long_context;
+  });
+}
+
+function poolForm(){
+  const providers={};
+  POOL_IDS.forEach(pid=>{
+    providers[pid]={enabled:$("poolOn_"+pid).checked, model:$("poolModel_"+pid).value.trim()};
+  });
+  return {
+    pool:{
+      enabled:$("poolEnabled").checked,
+      strategy:$("poolStrategy").value,
+      timeout:Number($("poolTimeout").value)||25,
+      cooldown_minutes:Number($("poolCooldown").value)||15,
+      daily_cooldown_minutes:Number($("poolDailyCooldown").value)||60,
+      long_context_tokens:Number($("poolLongTokens").value)||6000,
+      fallback_to_local:$("poolFallback").checked
+    },
+    providers
+  };
+}
+
+function poolOverrides(pid){
+  const ov={model:$("poolModel_"+pid).value.trim()};
+  const key=$("poolKey_"+pid).value.trim();
+  if(key) ov.api_key=key;
+  if(pid==="cloudflare"){
+    const acc=$("poolAccount_cloudflare").value.trim();
+    if(acc) ov.account_id=acc;
+  }
+  return ov;
+}
+
+function poolKeys(){
+  const keys={};
+  POOL_IDS.forEach(pid=>{
+    const value=$("poolKey_"+pid).value.trim();
+    if(value) keys[POOL_ENV[pid]]=value;
+  });
+  const acc=$("poolAccount_cloudflare").value.trim();
+  if(acc) keys.CF_ACCOUNT_ID=acc;
+  return keys;
+}
+
+function poolMessage(text, ok){
+  const el=$("poolResult");
+  el.className="llmResult "+(ok===null?"":ok?"ok":"err");
+  el.textContent=text;
+}
+
+async function poolTest(pid){
+  const btn=$("poolTest_"+pid);
+  btn.disabled=true;
+  poolMessage(`Probando ${pid}...`, null);
+  try{
+    const r=await api("/api/llm/pool/test",{method:"POST",body:JSON.stringify({provider_id:pid,overrides:poolOverrides(pid)})});
+    poolMessage(`${r.ok?"OK":"Falló"} · ${r.provider} · ${r.model||"sin modelo"} · ${r.latency_ms} ms · ${r.detail||""}`, r.ok);
+    await refreshInfo();
+  }catch(e){ poolMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+}
+
+POOL_IDS.forEach(pid=>$("poolTest_"+pid).addEventListener("click",()=>poolTest(pid)));
+
+$("btnPoolSave").addEventListener("click",async ()=>{
+  const btn=$("btnPoolSave");
+  btn.disabled=true; btn.textContent="Guardando...";
+  try{
+    const body=poolForm();
+    body.keys=poolKeys();
+    const r=await api("/api/llm/pool/config",{method:"POST",body:JSON.stringify(body)});
+    S.llmLoaded=false;
+    await refreshInfo();
+    const n=r.llm?.pool?.configured_count??0;
+    poolMessage(`Pool guardado en data/llm_config.json · claves en .env · ${n} proveedor(es) con clave lista`, true);
+    toast("Pool Multi-API guardado","ok");
+  }catch(e){ poolMessage(e.message,false); toast(e.message,"err"); }
+  finally{ btn.disabled=false; btn.textContent="Guardar Pool y claves"; }
+});
+
+$("btnPoolTestAll").addEventListener("click",async ()=>{
+  const btn=$("btnPoolTestAll");
+  btn.disabled=true;
+  poolMessage("Probando todas las APIs con clave configurada...", null);
+  try{
+    const providers={};
+    POOL_IDS.forEach(pid=>{ providers[pid]=poolOverrides(pid); });
+    const r=await api("/api/llm/pool/test",{method:"POST",body:JSON.stringify({provider_id:"all",providers})});
+    const results=r.results||[];
+    if(!results.length){
+      poolMessage("Ningún proveedor tiene clave configurada. Pegá al menos una clave y guardá el Pool.", false);
+    }else{
+      const okCount=results.filter(x=>x.ok).length;
+      const lines=results.map(x=>`${x.ok?"✓":"✗"} ${x.provider} · ${x.latency_ms} ms${x.ok?"":` · ${x.detail||"falló"}`}`);
+      poolMessage(`${okCount}/${results.length} respondieron OK\n${lines.join("\n")}`, !!r.ok);
+    }
+    await refreshInfo();
+  }catch(e){ poolMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+});
+
+$("btnPoolReset").addEventListener("click",async ()=>{
+  const btn=$("btnPoolReset");
+  btn.disabled=true;
+  try{
+    const r=await api("/api/llm/pool/reset",{method:"POST",body:JSON.stringify({})});
+    updatePoolProviders(r.providers||[]);
+    poolMessage("Pausas y descartes reiniciados: los proveedores con clave vuelven a estar listos al instante.", true);
+  }catch(e){ poolMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+});
+
+/* ---------------- Pestañas de origen ---------------- */
+document.querySelectorAll(".tabs [data-src]").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll(".tabs [data-src]").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    S.source=btn.dataset.src;
+    $("src-file").hidden=S.source!=="file";
+    $("src-url").hidden=S.source!=="url";
+  });
+});
+
+/* ---------------- Elegir / subir archivo ---------------- */
+$("btnPick").addEventListener("click", async ()=>{
+  try{
+    const r=await api("/api/pick-file",{method:"POST"});
+    if(r.path){ $("filePath").value=r.path; toast("Video seleccionado", "ok"); }
+  }catch(e){ toast(e.message,"err"); }
+});
+
+const dz=$("dropzone");
+["dragenter","dragover"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add("drag");}));
+["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("drag");}));
+dz.addEventListener("drop",e=>{ if(e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]); });
+
+function uploadFile(file){
+  const bar=$("uploadBar"), fill=bar.querySelector("i");
+  bar.classList.add("on"); fill.style.width="0%";
+  const xhr=new XMLHttpRequest();
+  xhr.open("POST", `/api/upload?name=${encodeURIComponent(file.name)}`);
+  xhr.setRequestHeader("X-Token",TOKEN);
+  xhr.upload.onprogress=(e)=>{ if(e.lengthComputable) fill.style.width=(e.loaded/e.total*100).toFixed(0)+"%"; };
+  xhr.onload=()=>{
+    bar.classList.remove("on");
+    try{
+      const data=JSON.parse(xhr.responseText||"{}");
+      if(xhr.status>=200&&xhr.status<300){ $("filePath").value=data.path; toast("Video subido y listo para procesar","ok"); }
+      else throw new Error(data.error||"No se pudo subir");
+    }catch(e){ toast(e.message,"err"); }
+  };
+  xhr.onerror=()=>{ bar.classList.remove("on"); toast("Falló la subida","err"); };
+  xhr.send(file);
+}
+
+/* ---------------- Opciones ---------------- */
+function chosenPlatforms(scope){
+  return [...document.querySelectorAll(`#${scope} input:checked`)].map(i=>i.value);
+}
+function chosenPresets(scope){
+  return [...document.querySelectorAll(`#${scope} input:checked`)].map(i=>i.value);
+}
+function editorialPayload(presets){
+  return {
+    editorial_presets: presets,
+    editorial: presets.length===1 ? presets[0] : "mixto"
+  };
+}
+function applyEditorialDefaults(presets, legacy){
+  let names=Array.isArray(presets)?presets.filter(p=>["humor","polemica","viral"].includes(p)):[];
+  if(!names.length && legacy && legacy!=="mixto") names=[legacy];
+  if(!names.length) names=["humor","polemica","viral"];
+  ["optPresets","livePresets"].forEach(scope=>{
+    document.querySelectorAll(`#${scope} input`).forEach(i=>i.checked=names.includes(i.value));
+  });
+}
+function basePayload(kind, source){
+  return {
+    kind, source,
+    clips: Number($("optClips").value)||null,
+    target: Number($("optTarget").value)||null,
+    layout: $("optLayout").value,
+    language: $("optLanguage").value,
+    output_language: $("optOutputLanguage").value,
+    ...editorialPayload(chosenPresets("optPresets")),
+    prompt: $("optPrompt").value.trim(),
+    duration_mode: $("optDurationMode").value,
+    sub_style: $("optSubStyle").value,
+    mode: $("optMode").value,
+    platforms: chosenPlatforms("optPlatforms"),
+    visibility: $("optVisibility").value,
+    include_cover_frame: $("optCoverFrame").checked,
+    hook: $("optHook").checked,
+    no_subs: $("optNoSubs").checked
+  };
+}
+
+/* ---------------- Modo resumen narrado ---------------- */
+function currentVoiceLang(){
+  const out=$("optOutputLanguage").value;
+  if(out && out!=="original") return out;
+  const lang=$("optLanguage").value;
+  return lang && lang!=="auto" ? lang : "es";
+}
+
+function fillNarratorVoices(){
+  const sel=$("narratorVoice");
+  if(!sel) return;
+  const voices=(S.info?.narrator?.voices||{})[currentVoiceLang()]||[];
+  const prev=sel.value;
+  sel.innerHTML=voices.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
+  const narrator=S.info?.narrator||{};
+  const def=narrator[`voice_${currentVoiceLang()}`]||narrator.default_voice;
+  if(voices.some(v=>v.id===prev)) sel.value=prev;
+  else if(voices.some(v=>v.id===def)) sel.value=def;
+}
+
+function updateCreateMode(){
+  const summary=$("createMode").value==="summary";
+  $("narratorOptions").hidden=!summary;
+  document.querySelectorAll(".clip-only-option").forEach(el=>el.hidden=summary);
+  $("btnProcess").textContent=summary?"Generar resumen narrado":"Generar clips";
+  if(summary) fillNarratorVoices();
+}
+
+$("createMode").addEventListener("change",updateCreateMode);
+$("optOutputLanguage").addEventListener("change",fillNarratorVoices);
+$("optLanguage").addEventListener("change",fillNarratorVoices);
+
+/* ---------------- Trabajo ---------------- */
+function setJobUI(status, meta){
+  const chip=$("jobStatus");
+  chip.className="chip "+(status==="running"?"run":status==="error"?"bad":status==="done"?"ok":"");
+  chip.innerHTML=status==="running"?`<span class="pulse"></span> en curso`:status==="error"?"error":status==="done"?"listo":status==="stopped"?"detenido":"inactivo";
+  $("jobMeta").textContent=meta||"";
+  $("btnStop").hidden=status!=="running" || S.jobKind==="setup";
+  $("btnProcess").disabled=status==="running";
+  $("btnLiveStart").disabled=status==="running";
+}
+
+function renderLog(el, lines){
+  const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 60;
+  el.innerHTML=(lines||[]).map(line=>{
+    let cls="";
+    if(/^\[ok\]|^\[!!\]|listo|terminado/i.test(line)) cls="ok";
+    else if(/^\[x\]|error|fallo/i.test(line)) cls="err";
+    else if(/^\[\.\.\]|^\[live\]/i.test(line)) cls="info";
+    return `<div class="${cls}">${esc(line)}</div>`;
+  }).join("");
+  if(nearBottom) el.scrollTop=el.scrollHeight;
+}
+
+async function startJob(payload, which){
+  try{
+    S.jobKind=payload.kind;
+    resetFeed(which);
+    if(which==="live"){
+      $("btnLiveStart").disabled=true;
+      $("btnProcess").disabled=true;
+      $("btnLiveStop").hidden=false;
+      $("liveStatus").className="chip run";
+      $("liveStatus").innerHTML='<span class="pulse"></span> grabando';
+      $("liveMeta").textContent="Iniciando...";
+      $("liveLog").innerHTML="";
+    } else {
+      setJobUI("running","Iniciando...");
+    }
+    const r=await api("/api/process",{method:"POST",body:JSON.stringify(payload)});
+    const id=r.job.id;
+    if(which==="live"){ S.liveJobId=id; } else { S.jobId=id; }
+    toast("Trabajo iniciado","ok");
+    pollJob(id, which);
+  }catch(e){ setJobUI("inactivo",""); toast(e.message,"err"); }
+}
+
+async function pollJob(id, which){
+  const logEl=which==="live"?$("liveLog"):$("jobLog");
+  const metaEl=which==="live"?$("liveMeta"):$("jobMeta");
+  const chip=which==="live"?$("liveStatus"):$("jobStatus");
+  try{
+    const job=await api("/api/jobs/"+encodeURIComponent(id));
+    renderLog(logEl, job.logs);
+    metaEl.textContent=`${job.label} · ${Math.round(job.elapsed)}s${job.clips.length?` · ${job.clips.length} clip(s)`:""}`;
+    renderFeedClips(which, job.clips);
+    if(which==="live"){
+      chip.className="chip "+(job.status==="running"?"run":job.status==="error"?"bad":"ok");
+      chip.innerHTML=job.status==="running"?`<span class="pulse"></span> grabando`:(job.status==="error"?"error":"terminado");
+      $("btnLiveStop").hidden=job.status!=="running";
+      $("btnLiveStart").disabled=job.status==="running";
+    }else{
+      setJobUI(job.status, metaEl.textContent);
+    }
+    if(job.status==="running"){
+      setTimeout(()=>pollJob(id,which), 1000);
+    }else{
+      if(which==="live"){
+        S.liveJobId=null;
+        $("btnLiveStop").hidden=true;
+        $("btnLiveStart").disabled=false;
+        $("btnProcess").disabled=false;
+      }
+      else { S.jobId=null; setJobUI(job.status, metaEl.textContent); }
+      refreshClips();
+      refreshInfo();
+      if(job.status==="done") toast(job.clips.length?`${job.clips.length} clip(s) generados`:"Trabajo terminado","ok");
+      if(job.status==="error") toast(job.error||"El trabajo falló","err");
+      if(job.status==="stopped") toast("Trabajo detenido","ok");
+    }
+  }catch(e){
+    if(which==="live"){ $("btnLiveStart").disabled=false; $("btnLiveStop").hidden=true; }
+    else setJobUI("inactivo","");
+    toast(e.message,"err");
+  }
+}
+
+/* ---------------- Crear ---------------- */
+$("btnProcess").addEventListener("click", ()=>{
+  if(!S.info||!S.info.ffmpeg){ toast("Primero instalá ffmpeg con el botón de arriba","err"); return; }
+  let source, kind;
+  if(S.source==="file"){ source=$("filePath").value.trim(); kind="file"; if(!source){toast("Elegí un video o pegá la ruta","err");return;} }
+  else { source=$("urlPath").value.trim(); kind="url"; if(!source){toast("Pegá el link del video","err");return;} }
+  if($("createMode").value==="summary"){
+    const payload=basePayload("summary",source);
+    payload.target_duration=Number($("narratorTarget").value)||null;
+    payload.narrator_style=$("narratorStyle").value;
+    payload.voice=$("narratorVoice").value;
+    payload.prompt=$("narratorPrompt").value.trim();
+    startJob(payload,"main");
+    return;
+  }
+  startJob(basePayload(kind,source),"main");
+});
+
+$("btnSetup").addEventListener("click", async ()=>{
+  try{
+    const r=await api("/api/setup",{method:"POST"});
+    toast("Descargando ffmpeg...","ok");
+    S.jobId=r.job.id; setJobUI("running","Instalando ffmpeg..."); pollJob(r.job.id,"main");
+  }catch(e){ toast(e.message,"err"); }
+});
+
+/* ---------------- Directo ---------------- */
+$("btnLiveStart").addEventListener("click", ()=>{
+  if(!S.info||!S.info.ffmpeg){ toast("Primero instalá ffmpeg","err"); return; }
+  const source=$("liveUrl").value.trim();
+  if(!source){ toast("Pegá el link del directo","err"); return; }
+  const payload={
+    kind:"live", source,
+    clips:Number($("liveClips").value)||null,
+    minutes:Number($("liveMinutes").value)||null,
+    sensitivity:Number($("liveSensitivity").value)||null,
+    cooldown:Number($("liveCooldown").value)||null,
+    fallback:Number($("liveFallback").value)||null,
+    layout:$("liveLayout").value,
+    language:$("liveLanguage").value,
+    output_language:$("liveOutputLanguage").value,
+    ...editorialPayload(chosenPresets("livePresets")),
+    prompt:$("livePrompt").value.trim(),
+    duration_mode:$("liveDurationMode").value,
+    sub_style:$("liveSubStyle").value,
+    mode:$("liveMode").value,
+    platforms:chosenPlatforms("livePlatforms"),
+    visibility:$("liveVisibility").value,
+    include_cover_frame:$("liveCoverFrame").checked
+  };
+  startJob(payload,"live");
+});
+
+$("btnLiveStop").addEventListener("click", async ()=>{
+  if(!S.liveJobId) return;
+  try{ await api(`/api/jobs/${encodeURIComponent(S.liveJobId)}/stop`,{method:"POST"}); toast("Deteniendo captura...","ok"); }
+  catch(e){ toast(e.message,"err"); }
+});
+
+$("btnStop").addEventListener("click", async ()=>{
+  if(!S.jobId) return;
+  try{ await api(`/api/jobs/${encodeURIComponent(S.jobId)}/stop`,{method:"POST"}); toast("Deteniendo...","ok"); }
+  catch(e){ toast(e.message,"err"); }
+});
+
+/* ---------------- Clips ---------------- */
+async function refreshClips(){
+  try{
+    const r=await api("/api/clips");
+    S.clips=r.clips||[];
+    $("clipCount").textContent=S.clips.length;
+    renderClips();
+  }catch(e){ /* silencioso */ }
+}
+
+function renderClips(){
+  const q=($("search").value||"").toLowerCase().trim();
+  const list=S.clips.filter(c=>!q || `${c.title} ${c.source} ${c.id}`.toLowerCase().includes(q));
+  const grid=$("clipsGrid");
+  $("emptyClips").hidden=list.length>0;
+  grid.innerHTML=list.map(c=>`
+    <article class="clipCard" data-id="${esc(c.id)}">
+      <div class="cover">
+        ${c.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(c.id))}" alt="">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        <span class="dur">${fmtDur(c.duration)}</span>
+        <button class="play" data-act="play" title="Reproducir">▶</button>
+      </div>
+      <div class="clipBody">
+        <h4 title="${esc(c.title)}">${esc(c.title||"Sin título")}</h4>
+        <div class="clipMeta">
+          <span class="score">score ${Number(c.score||0).toFixed(2)}</span>
+          <span>${esc(fmtDate(c.created))}</span>
+        </div>
+        ${c.summary?`<p class="feedSummary">${esc(c.summary)}</p>`:""}
+        ${mainTagsHTML(c,4)}
+        <div class="clipActions">
+          <button class="btn small" data-act="play">Reproducir</button>
+          <button class="btn small" data-act="edit">Editar</button>
+          <button class="btn small" data-act="folder">Carpeta</button>
+          <button class="btn small" data-act="cover">Portada</button>
+          <button class="btn small" data-act="publish">Publicar</button>
+          <button class="btn small danger ghost" data-act="delete">Borrar</button>
+        </div>
+      </div>
+    </article>`).join("");
+}
+
+$("clipsGrid").addEventListener("click", async (e)=>{
+  const card=e.target.closest(".clipCard");
+  if(!card) return;
+  const id=card.dataset.id;
+  const clip=S.clips.find(c=>c.id===id);
+  const act=e.target.closest("[data-act]")?.dataset.act;
+  if(!act) return;
+  if(act==="play") openPlayer(clip);
+  else if(act==="edit") openEdit(clip);
+  else if(act==="folder") await openThing({kind:"clip",clip_id:id});
+  else if(act==="cover") openCover(clip);
+  else if(act==="publish") openPublish(clip);
+  else if(act==="delete"){
+    if(!confirm(`¿Borrar el clip "${clip.title}"? Se elimina la carpeta y la entrada de la base.`)) return;
+    try{ await api("/api/delete-clip",{method:"POST",body:JSON.stringify({clip_id:id})}); toast("Clip borrado","ok"); refreshClips(); }
+    catch(err){ toast(err.message,"err"); }
+  }
+});
+
+$("search").addEventListener("input", renderClips);
+$("btnRefresh").addEventListener("click", ()=>{ refreshClips(); refreshInfo(); });
+
+$("btnCleanup").addEventListener("click", async ()=>{
+  const total=S.info?.temp?.total_bytes||0;
+  if(!confirm(`¿Borrar los archivos temporales (${fmtBytes(total)})?\n\nSe eliminan subidas, descargas y fragmentos de directos. Tus clips quedan intactos.`)) return;
+  const btn=$("btnCleanup");
+  btn.disabled=true; btn.textContent="Limpiando...";
+  try{
+    const r=await api("/api/cleanup",{method:"POST",body:"{}"});
+    toast(`Temporales limpiados: ${fmtBytes(r.freed_bytes||0)} liberados`,"ok");
+    if(r.errors&&r.errors.length) toast(`${r.errors.length} archivo(s) no se pudieron borrar`,"err");
+  }catch(e){ toast(e.message,"err"); }
+  finally{ btn.disabled=false; btn.textContent="Limpiar temporales"; refreshInfo(); }
+});
+
+$("btnShutdown").addEventListener("click", async ()=>{
+  if(!confirm("¿Cerrar ViralCut? Se detiene el servidor y esta ventana deja de funcionar.")) return;
+  try{ await api("/api/shutdown",{method:"POST"}); }catch(e){ /* el servidor se apaga igual */ }
+  document.body.innerHTML='<div style="min-height:100vh;display:grid;place-items:center;text-align:center;padding:30px">'+
+    '<div><div style="font-size:46px;margin-bottom:10px">👋</div>'+
+    '<h2 style="margin:0 0 6px">ViralCut cerrado</h2>'+
+    '<p style="color:#8b96ad;margin:0">Ya podés cerrar esta ventana.</p></div></div>';
+  try{ window.close(); }catch(e){}
+});
+
+async function openThing(payload){
+  try{ await api("/api/open",{method:"POST",body:JSON.stringify(payload)}); }
+  catch(e){ toast(e.message,"err"); }
+}
+document.querySelectorAll("[data-open]").forEach(btn=>btn.addEventListener("click",()=>openThing({kind:btn.dataset.open})));
+
+/* ---------------- Portadas ---------------- */
+function openCover(clip){
+  if(!clip) return;
+  S.coverClip=clip;
+  $("coverClipTitle").textContent=clip.title||clip.id;
+  $("coverTitleInput").value=clip.cover_title||clip.title||"";
+  $("coverStyleInput").value=S.info?.render?.cover_style||"viral";
+  $("coverResult").textContent="";
+  $("coverResult").className="llmResult";
+  $("coverModal").hidden=false;
+}
+
+$("btnCoverDo").addEventListener("click",async ()=>{
+  if(!S.coverClip) return;
+  const btn=$("btnCoverDo");
+  btn.disabled=true; btn.textContent="Generando...";
+  $("coverResult").className="llmResult";
+  $("coverResult").textContent="Buscando el mejor frame y componiendo la portada...";
+  try{
+    const r=await api("/api/clips/regenerate-cover",{method:"POST",body:JSON.stringify({
+      clip_id:S.coverClip.id,
+      cover_title:$("coverTitleInput").value.trim(),
+      cover_style:$("coverStyleInput").value
+    })});
+    toast("Portada regenerada","ok");
+    $("coverModal").hidden=true;
+    await refreshClips();
+  }catch(e){
+    $("coverResult").className="llmResult err";
+    $("coverResult").textContent=e.message;
+  }finally{ btn.disabled=false; btn.textContent="Regenerar"; }
+});
+
+/* ---------------- Marca de agua y portadas (Ajustes) ---------------- */
+function wmMessage(text, ok){
+  const el=$("wmResult");
+  el.className="llmResult "+(ok===null?"":ok?"ok":"err");
+  el.textContent=text;
+}
+
+function fillRender(info){
+  const r=info.render;
+  if(!r) return;
+  S.renderLoaded=true;
+  $("wmEnabled").checked=!!r.watermark_enabled;
+  $("wmMode").value=r.watermark_mode||"text";
+  $("wmText").value=r.watermark_text||"";
+  $("wmImage").value=r.watermark_image||"";
+  $("wmPosition").value=r.watermark_position||"top-right";
+  $("wmOpacity").value=r.watermark_opacity??0.75;
+  $("wmScale").value=r.watermark_scale??0.16;
+  $("coverStyle").value=r.cover_style||"viral";
+  $("coverBadge").value=r.cover_badge||"";
+  $("wmLogoInfo").textContent=r.has_watermark_image?"logo cargado":"sin logo";
+  updateWmChip();
+}
+
+function updateWmChip(){
+  const on=$("wmEnabled").checked;
+  $("wmChip").textContent=on?"activa":"desactivada";
+  $("wmChip").className="chip "+(on?"ok":"");
+}
+$("wmEnabled").addEventListener("change",updateWmChip);
+
+$("btnWmUpload").addEventListener("click",()=>$("wmFile").click());
+$("wmFile").addEventListener("change",async (e)=>{
+  const file=e.target.files[0];
+  if(!file) return;
+  wmMessage("Subiendo logo...", null);
+  try{
+    const buf=await file.arrayBuffer();
+    const res=await fetch("/api/watermark/upload",{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/octet-stream"},body:buf});
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error||"No se pudo subir");
+    $("wmImage").value=data.path;
+    $("wmLogoInfo").textContent="logo cargado";
+    wmMessage(`Logo subido (${Math.round(data.bytes/1024)} KB). Tocá Guardar para dejarlo fijo.`,true);
+  }catch(err){ wmMessage(err.message,false); }
+  finally{ e.target.value=""; }
+});
+
+$("btnWmSave").addEventListener("click",async ()=>{
+  const btn=$("btnWmSave");
+  btn.disabled=true;
+  try{
+    const r=await api("/api/render/config",{method:"POST",body:JSON.stringify({
+      watermark_enabled:$("wmEnabled").checked,
+      watermark_mode:$("wmMode").value,
+      watermark_text:$("wmText").value.trim(),
+      watermark_image:$("wmImage").value.trim(),
+      watermark_position:$("wmPosition").value,
+      watermark_opacity:Number($("wmOpacity").value),
+      watermark_scale:Number($("wmScale").value),
+      cover_style:$("coverStyle").value,
+      cover_badge:$("coverBadge").value.trim()
+    })});
+    S.renderLoaded=false;
+    await refreshInfo();
+    toast("Marca de agua y portada guardadas","ok");
+    wmMessage("Guardado en data/render_config.json",true);
+  }catch(e){ wmMessage(e.message,false); }
+  finally{ btn.disabled=false; }
+});
+
+/* ---------------- Player ---------------- */
+function openPlayer(clip){
+  if(!clip) return;
+  $("playerTitle").textContent=clip.title||"Clip";
+  $("playerMeta").textContent=`${fmtDur(clip.duration)} · score ${Number(clip.score||0).toFixed(2)} · ${clip.id}`;
+  const v=$("playerVideo");
+  v.src=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}`);
+  $("playerDownload").href=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}?download=1`);
+  $("playerFolder").onclick=()=>openThing({kind:"clip",clip_id:clip.id});
+  $("playerModal").hidden=false;
+  v.play().catch(()=>{});
+}
+document.querySelectorAll("[data-close]").forEach(btn=>btn.addEventListener("click",()=>{
+  const id=btn.dataset.close;
+  $(id).hidden=true;
+  if(id==="playerModal"){ const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load(); }
+}));
+document.querySelectorAll(".modal").forEach(m=>m.addEventListener("click",e=>{
+  if(e.target===m){ m.hidden=true; if(m.id==="playerModal"){ const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load(); } }
+}));
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){
+    ["playerModal","publishModal","coverModal","editModal"].forEach(id=>$(id).hidden=true);
+    const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load();
+  }
+});
+
+/* ---------------- Publicar ---------------- */
+function openPublish(clip){
+  if(!clip) return;
+  S.publishClip=clip;
+  $("publishTitle").textContent=clip.title||clip.id;
+  $("publishMode").value=S.info?.defaults?.mode||"local";
+  $("publishVisibility").value=S.info?.defaults?.visibility==="public"?"public":"draft";
+  $("publishCoverFrame").checked=S.info?.defaults?.include_cover_frame!==false;
+  const plats=S.info?.defaults?.platforms||["tiktok","instagram","facebook"];
+  document.querySelectorAll("#publishPlatforms input").forEach(i=>i.checked=plats.includes(i.value));
+  $("publishModal").hidden=false;
+}
+$("btnPublishDo").addEventListener("click", async ()=>{
+  if(!S.publishClip) return;
+  const btn=$("btnPublishDo");
+  btn.disabled=true; btn.textContent="Publicando...";
+  try{
+    const r=await api("/api/publish",{method:"POST",body:JSON.stringify({
+      clip_id:S.publishClip.id,
+      mode:$("publishMode").value,
+      platforms:chosenPlatforms("publishPlatforms"),
+      visibility:$("publishVisibility").value,
+      include_cover_frame:$("publishCoverFrame").checked
+    })});
+    const res=r.result||{};
+    if(res.mode==="local" && res.folder) toast("Carpeta lista en outbox","ok");
+    else toast("Publicación procesada","ok");
+    $("publishModal").hidden=true;
+  }catch(e){ toast(e.message,"err"); }
+  finally{ btn.disabled=false; btn.textContent="Publicar"; }
+});
+
+/* ---------------- Feed en vivo de clips (Fase 5A) ---------------- */
+const FEED={
+  main:{grid:"feedGridCreate", count:"feedCountCreate", empty:"feedEmptyCreate"},
+  live:{grid:"feedGridLive", count:"feedCountLive", empty:"feedEmptyLive"}
+};
+S.feedSeen={main:new Set(), live:new Set()};
+S.feedClips={main:{}, live:{}};
+
+function resetFeed(which){
+  const scope=which==="live"?"live":"main";
+  const f=FEED[scope];
+  S.feedSeen[scope]=new Set();
+  S.feedClips[scope]={};
+  $(f.grid).innerHTML="";
+  $(f.grid).hidden=true;
+  $(f.count).textContent="0";
+  $(f.empty).hidden=false;
+}
+
+function mainTagsHTML(clip, max){
+  const tags=(Array.isArray(clip&&clip.hashtags)?clip.hashtags:[]).filter(Boolean).slice(0, max||4);
+  return tags.length?`<div class="feedTags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>`:"";
+}
+
+function feedCardHTML(clip){
+  return `
+    <article class="clipCard" data-id="${esc(clip.id)}">
+      <div class="cover">
+        ${clip.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(clip.id))}" alt="">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        <span class="dur">${fmtDur(clip.duration)}</span>
+        <button class="play" data-act="play" title="Reproducir">▶</button>
+      </div>
+      <div class="clipBody">
+        <h4 title="${esc(clip.title)}">${esc(clip.title||"Sin título")}</h4>
+        <div class="clipMeta">
+          <span class="score">score ${Number(clip.score||0).toFixed(2)}</span>
+          ${clip.kind&&clip.kind!=="clip"?`<span>${esc(clip.kind)}</span>`:""}
+        </div>
+        ${clip.summary?`<p class="feedSummary">${esc(clip.summary)}</p>`:""}
+        ${mainTagsHTML(clip,8)}
+        <div class="row">
+          <button class="btn small ghost" data-act="copy" title="Copia el caption (texto + hashtags) al portapapeles">📋 Copiar texto y hashtags</button>
+        </div>
+        <div class="clipActions">
+          <button class="btn small" data-act="play">Reproducir</button>
+          <button class="btn small" data-act="edit">Editar</button>
+          <button class="btn small" data-act="cover">Portada</button>
+          <button class="btn small" data-act="publish">Publicar</button>
+          <button class="btn small" data-act="folder">Carpeta</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderFeedClips(which, clips){
+  const scope=which==="live"?"live":"main";
+  const f=FEED[scope];
+  if(!f || !Array.isArray(clips) || !clips.length) return;
+  const grid=$(f.grid);
+  let added=0;
+  clips.forEach(c=>{
+    if(!c || !c.id || S.feedSeen[scope].has(c.id)) return;
+    S.feedSeen[scope].add(c.id);
+    S.feedClips[scope][c.id]=c;
+    grid.insertAdjacentHTML("afterbegin", feedCardHTML(c));
+    added++;
+  });
+  if(added){
+    grid.hidden=false;
+    $(f.empty).hidden=true;
+    $(f.count).textContent=String(S.feedSeen[scope].size);
+  }
+}
+
+function refreshFeedCard(clip){
+  if(!clip || !clip.id) return;
+  ["main","live"].forEach(scope=>{
+    const stored=S.feedClips[scope][clip.id];
+    if(!stored) return;
+    Object.assign(stored, clip);
+    $(FEED[scope].grid).querySelectorAll(".clipCard").forEach(el=>{
+      if(el.dataset.id===clip.id) el.outerHTML=feedCardHTML(stored);
+    });
+  });
+}
+
+Object.keys(FEED).forEach(scope=>{
+  $(FEED[scope].grid).addEventListener("click", async (e)=>{
+    const card=e.target.closest(".clipCard");
+    if(!card) return;
+    const act=e.target.closest("[data-act]")?.dataset.act;
+    if(!act) return;
+    const id=card.dataset.id;
+    const clip=S.feedClips[scope][id] || S.clips.find(c=>c.id===id);
+    if(!clip) return;
+    if(act==="play") openPlayer(clip);
+    else if(act==="edit") openEdit(clip);
+    else if(act==="cover") openCover(clip);
+    else if(act==="publish") openPublish(clip);
+    else if(act==="folder") await openThing({kind:"clip", clip_id:id});
+    else if(act==="copy") await copyCaption(clip);
+  });
+});
+
+async function copyCaption(clip){
+  const text=(clip && (clip.caption || clip.title)) || "";
+  let ok=false;
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(text);
+      ok=true;
+    }
+  }catch(err){ ok=false; }
+  if(!ok){
+    try{
+      const ta=document.createElement("textarea");
+      ta.value=text;
+      ta.style.position="fixed";
+      ta.style.opacity="0";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      ok=document.execCommand("copy");
+      ta.remove();
+    }catch(err){ ok=false; }
+  }
+  if(ok) toast("Caption con texto y hashtags copiado, listo para pegar","ok");
+  else toast("No se pudo copiar el caption","err");
+}
+
+/* ---------------- Editar texto y hashtags (Fase 5A) ---------------- */
+function openEdit(clip){
+  if(!clip) return;
+  S.editClip=clip;
+  $("editClipTitle").textContent=clip.title||clip.id||"";
+  $("editTitle").value=clip.title||"";
+  $("editCoverTitle").value=clip.cover_title||"";
+  $("editSummary").value=clip.summary||"";
+  $("editHashtags").value=(Array.isArray(clip.hashtags)?clip.hashtags:[]).join(" ");
+  $("editCaption").value=clip.caption||"";
+  $("editModal").hidden=false;
+}
+
+$("btnEditDo").addEventListener("click", async ()=>{
+  if(!S.editClip) return;
+  const btn=$("btnEditDo");
+  btn.disabled=true; btn.textContent="Guardando...";
+  try{
+    const caption=$("editCaption").value;
+    const r=await api("/api/clips/update",{method:"POST",body:JSON.stringify({
+      clip_id:S.editClip.id,
+      title:$("editTitle").value.trim(),
+      cover_title:$("editCoverTitle").value.trim(),
+      summary:$("editSummary").value.trim(),
+      hashtags:$("editHashtags").value.trim(),
+      caption:caption.trim()?caption:null
+    })});
+    const updated=Object.assign({}, S.editClip, r.clip||{});
+    const idx=S.clips.findIndex(c=>c.id===S.editClip.id);
+    if(idx>-1){
+      S.clips[idx]=Object.assign({}, S.clips[idx], updated);
+      renderClips();
+    }
+    refreshFeedCard(updated);
+    $("editModal").hidden=true;
+    toast("Texto y hashtags del clip actualizados","ok");
+  }catch(e){ toast(e.message,"err"); }
+  finally{ btn.disabled=false; btn.textContent="Guardar cambios"; }
+});
+
+/* ---------------- Reconexión al recargar la página ---------------- */
+async function reconnectJob(){
+  try{
+    const r=await api("/api/jobs");
+    const activeId=r.active;
+    if(!activeId) return;
+    const job=(r.jobs||[]).find(j=>j.id===activeId);
+    if(job && job.status!=="running") return;
+    const kind=(job&&job.kind)||"file";
+    S.jobKind=kind;
+    if(kind==="live"){
+      S.liveJobId=activeId;
+      showView("live");
+      $("btnLiveStop").hidden=false;
+      $("btnLiveStart").disabled=true;
+      $("btnProcess").disabled=true;
+      $("liveStatus").className="chip run";
+      $("liveStatus").innerHTML='<span class="pulse"></span> grabando';
+      $("liveMeta").textContent=(job&&job.label)||"Reconectando al directo...";
+      pollJob(activeId,"live");
+    }else{
+      S.jobId=activeId;
+      showView("create");
+      setJobUI("running",(job&&job.label)||"Reconectando al trabajo...");
+      pollJob(activeId,"main");
+    }
+  }catch(e){ /* silencioso: si el servidor no responde, la UI queda normal */ }
+}
+
+/* ---------------- Arranque ---------------- */
+(async function init(){
+  await refreshInfo();
+  await refreshClips();
+  showView(location.hash.slice(1) || "create");
+  await reconnectJob();
+  setInterval(refreshInfo, 20000);
+})();
+</script>
+</body>
+</html>

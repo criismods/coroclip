@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from .util import ensure_dir
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS clips (
+    id TEXT PRIMARY KEY,
+    source TEXT,
+    start REAL,
+    end REAL,
+    score REAL,
+    path TEXT,
+    cover TEXT,
+    title TEXT,
+    caption TEXT,
+    summary TEXT DEFAULT '',
+    hashtags TEXT DEFAULT '[]',
+    created TEXT
+);
+CREATE TABLE IF NOT EXISTS publications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clip_id TEXT,
+    platform TEXT,
+    mode TEXT,
+    status TEXT,
+    external_id TEXT,
+    url TEXT,
+    error TEXT,
+    created TEXT
+);
+"""
+
+# Columnas agregadas despues de la primera version. Se anaden con ALTER TABLE
+# solo si faltan, asi las bases de datos viejas siguen funcionando.
+MIGRATIONS = {
+    "summary": "TEXT DEFAULT ''",
+    "hashtags": "TEXT DEFAULT '[]'",
+}
+
+
+class State:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        ensure_dir(self.path.parent)
+        self.conn = sqlite3.connect(str(self.path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self._migrate()
+        self.conn.commit()
+
+    def _migrate(self):
+        existing = {row[1] for row in self.conn.execute("PRAGMA table_info(clips)")}
+        for column, definition in MIGRATIONS.items():
+            if column not in existing:
+                self.conn.execute(f"ALTER TABLE clips ADD COLUMN {column} {definition}")
+
+    def close(self):
+        self.conn.close()
+
+    def add_clip(self, clip_id, source, start, end, score, path, cover, title, caption,
+                 summary: str = "", hashtags=None) -> str:
+        if isinstance(hashtags, str):
+            tags_text = hashtags
+        else:
+            tags_text = json.dumps(list(hashtags or []), ensure_ascii=False)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO clips "
+            "(id, source, start, end, score, path, cover, title, caption, summary, hashtags, created) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                clip_id, str(source), float(start), float(end), float(score),
+                str(path), str(cover), title, caption, str(summary or ""), tags_text,
+                datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
+        self.conn.commit()
+        return clip_id
+
+    def list_clips(self, limit: int = 50):
+        rows = self.conn.execute(
+            "SELECT * FROM clips ORDER BY created DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_clip(self, clip_id: str):
+        row = self.conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        if row:
+            return dict(row)
+        row = self.conn.execute(
+            "SELECT * FROM clips WHERE path LIKE ? ORDER BY created DESC LIMIT 1",
+            (f"%{clip_id}%",),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def delete_clip(self, clip_id: str):
+        self.conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
+        self.conn.commit()
+
+    def update_clip(self, clip_id, *, title=None, caption=None, summary=None, hashtags=None):
+        """Actualiza solo las columnas recibidas; el resto queda igual."""
+        fields, values = [], []
+        if title is not None:
+            fields.append("title = ?")
+            values.append(str(title))
+        if caption is not None:
+            fields.append("caption = ?")
+            values.append(str(caption))
+        if summary is not None:
+            fields.append("summary = ?")
+            values.append(str(summary))
+        if hashtags is not None:
+            fields.append("hashtags = ?")
+            values.append(json.dumps(list(hashtags), ensure_ascii=False))
+        if not fields:
+            return
+        values.append(str(clip_id))
+        self.conn.execute(f"UPDATE clips SET {', '.join(fields)} WHERE id = ?", values)
+        self.conn.commit()
+
+    def add_publication(self, clip_id, platform, mode, status, external_id="", url="", error=""):
+        self.conn.execute(
+            "INSERT INTO publications (clip_id, platform, mode, status, external_id, url, error, created) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                clip_id, platform, mode, status, external_id, url, error,
+                datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
+        self.conn.commit()
+
+    def publications(self, clip_id: str):
+        rows = self.conn.execute(
+            "SELECT * FROM publications WHERE clip_id = ? ORDER BY id", (clip_id,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def dump(self, clip_id: str) -> str:
+        data = {
+            "clip": self.get_clip(clip_id),
+            "publications": self.publications(clip_id),
+        }
+        return json.dumps(data, ensure_ascii=False, indent=2)

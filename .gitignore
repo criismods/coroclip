@@ -1,0 +1,15 @@
+output/
+data/
+tools/
+.env
+1_clips.txt
+contexto_clips.txt
+__pycache__/
+*.pyc
+*.pyo
+*.mp4
+*.mkv
+*.webm
+*.wav
+*.png
+*.jpg

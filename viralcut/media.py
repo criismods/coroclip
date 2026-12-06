@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from .util import ensure_dir, run
+
+
+@dataclass
+class MediaInfo:
+    path: Path
+    duration: float
+    width: int
+    height: int
+    fps: float
+    has_audio: bool
+    vcodec: str
+    acodec: str
+
+    @property
+    def aspect(self) -> float:
+        return (self.width / self.height) if self.height else 1.0
+
+    @property
+    def is_vertical(self) -> bool:
+        return self.aspect < 0.85
+
+
+def _candidate_dirs(cfg=None):
+    dirs = []
+    if cfg is not None:
+        dirs.append(Path(cfg.tools) / "ffmpeg" / "bin")
+    dirs.append(Path(__file__).resolve().parent.parent / "tools" / "ffmpeg" / "bin")
+    return dirs
+
+
+def find_tool(name: str, cfg=None) -> str | None:
+    env_key = "VIRALCUT_" + name.upper().replace("-", "_")
+    env_val = os.environ.get(env_key)
+    if env_val and Path(env_val).exists():
+        return env_val
+    exe = name if name.lower().endswith(".exe") else name + (".exe" if os.name == "nt" else "")
+    for folder in _candidate_dirs(cfg):
+        candidate = folder / exe
+        if candidate.exists():
+            return str(candidate)
+    found = shutil.which(name) or shutil.which(exe)
+    return found
+
+
+def ffmpeg(cfg=None) -> str:
+    path = find_tool("ffmpeg", cfg)
+    if not path:
+        raise RuntimeError(
+            "No encontre ffmpeg. Ejecuta:  python -m viralcut setup"
+        )
+    return path
+
+
+def ffprobe(cfg=None) -> str:
+    path = find_tool("ffprobe", cfg)
+    if not path:
+        raise RuntimeError(
+            "No encontre ffprobe. Ejecuta:  python -m viralcut setup"
+        )
+    return path
+
+
+def extract_ffmpeg(zip_path: Path, dest: Path) -> Path:
+    """Extrae el zip oficial y deja los binarios en dest/bin."""
+    dest = ensure_dir(dest)
+    with zipfile.ZipFile(zip_path) as zf:
+        zf.extractall(dest)
+    bins = list(dest.rglob("ffmpeg.exe"))
+    if not bins:
+        raise RuntimeError("El zip de ffmpeg no contiene ffmpeg.exe")
+    src_bin = bins[0].parent
+    target = ensure_dir(dest / "bin")
+    for item in src_bin.iterdir():
+        if item.is_file():
+            shutil.copy2(item, target / item.name)
+    return target
+
+
+def probe(path: Path, cfg=None) -> MediaInfo:
+    proc = run(
+        [
+            ffprobe(cfg),
+            "-v", "error",
+            "-print_format", "json",
+            "-show_format",
+            "-show_streams",
+            str(path),
+        ],
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"No pude leer el video: {proc.stderr[-800:]}")
+    data = json.loads(proc.stdout or "{}")
+    streams = data.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+
+    duration = 0.0
+    for source in (data.get("format", {}), video, audio):
+        try:
+            duration = float(source.get("duration"))
+            if duration > 0:
+                break
+        except (TypeError, ValueError):
+            continue
+
+    fps = 0.0
+    rate = video.get("r_frame_rate") or video.get("avg_frame_rate") or "0/1"
+    try:
+        num, den = rate.split("/")
+        fps = float(num) / float(den) if float(den) else 0.0
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+
+    return MediaInfo(
+        path=Path(path),
+        duration=duration,
+        width=int(video.get("width") or 0),
+        height=int(video.get("height") or 0),
+        fps=fps or 30.0,
+        has_audio=bool(audio),
+        vcodec=video.get("codec_name") or "",
+        acodec=audio.get("codec_name") or "",
+    )
