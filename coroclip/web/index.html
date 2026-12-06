@@ -224,6 +224,33 @@
     margin:0 14px 20px;text-align:center;line-height:1.3;max-width:calc(100% - 28px);
   }
   .subPreviewText .w{display:inline-block;margin:0 .16em;transition:transform .12s ease,color .12s ease}
+
+  /* ---------- Visor 1.0 (archivo local, link y monitor del directo) ---------- */
+  .visorBox{
+    margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:14px;
+    background:rgba(7,10,17,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .visorBox video{width:100%;max-height:300px;border-radius:12px;background:#000;display:block}
+  .visorMeta{display:flex;flex-wrap:wrap;gap:5px 16px;margin-top:9px;color:var(--muted);font-size:12px;font-weight:500}
+  .visorMeta span{overflow-wrap:anywhere}
+  .visorHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .visorHead b{font-size:13.5px;color:#fff;overflow-wrap:anywhere;flex:1;min-width:0}
+  .visor16x9{
+    position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;
+    background:#000;border:1px solid var(--border);
+  }
+  .visor16x9 img,.visor16x9 iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border:0;display:block}
+  .visorEmpty{
+    position:absolute;inset:0;display:grid;place-items:center;text-align:center;
+    color:#56617a;font-size:12.5px;padding:12px;line-height:1.5;
+  }
+  .monitorCard{
+    margin-top:16px;padding:12px;border:1px solid var(--border);border-radius:14px;
+    background:rgba(7,10,17,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .monitorCard .panelHead{margin-bottom:10px}
+  .monitorCard .panelHead h3{font-size:13.5px}
+  .monitorFrame{max-width:520px}
   .llmResult{margin-top:10px;font-size:12.5px;line-height:1.5}
   .llmResult.ok{color:#7dffcb}
   .llmResult.err{color:#ff9aae}
@@ -530,6 +557,11 @@
               <span>Ruta del video</span>
               <input type="text" id="filePath" placeholder="C:\videos\mi_video.mp4">
             </label>
+            <div class="visorBox" id="fileVisor" hidden>
+              <video id="fileVisorVideo" controls preload="metadata" playsinline></video>
+              <p class="hint" id="fileVisorError" hidden>El navegador no puede reproducir este formato, pero CoroClip igual lo procesará con FFmpeg.</p>
+              <div class="visorMeta" id="fileVisorMeta"></div>
+            </div>
           </div>
 
           <div id="src-url" hidden>
@@ -537,6 +569,25 @@
               <span>Link del video</span>
               <input type="url" id="urlPath" placeholder="https://www.youtube.com/watch?v=...">
             </label>
+            <div class="row" style="margin-top:10px">
+              <button class="btn small" id="btnUrlPreview">Vista previa</button>
+              <span class="muted" id="urlPreviewState"></span>
+            </div>
+            <div class="visorBox" id="urlVisor" hidden>
+              <div class="visorHead">
+                <b id="urlVisorTitle"></b>
+                <span class="chip bad" id="urlVisorLive" hidden>EN VIVO</span>
+              </div>
+              <div class="visorMeta" id="urlVisorMeta"></div>
+              <div class="visor16x9" id="urlVisorMedia" style="margin-top:10px">
+                <img id="urlVisorThumb" alt="Miniatura del video" hidden>
+                <div class="visorEmpty" id="urlVisorEmpty">Sin miniatura disponible</div>
+              </div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn small ghost" id="btnVisorToggle" hidden>Reproducir acá</button>
+                <span class="hint" id="urlVisorNote" hidden style="margin:0">Vista previa en tarjeta; reproductor embebido no disponible para esta plataforma.</span>
+              </div>
+            </div>
             <p class="hint">YouTube, Twitch, Kick y casi cualquier sitio compatible con yt-dlp. Para un directo en vivo usá la pestaña <b>Directo</b>.</p>
           </div>
 
@@ -778,6 +829,17 @@
           <div class="log" id="liveLog"></div>
           <div class="row end" style="margin-top:12px">
             <button class="btn danger small" id="btnLiveStop" hidden>Detener captura</button>
+          </div>
+          <div class="monitorCard" id="liveMonitor">
+            <div class="panelHead"><h3>Monitor del directo</h3><span class="chip" id="liveMonitorChip">inactivo</span></div>
+            <div class="visor16x9 monitorFrame" id="liveMonitorFrame">
+              <img id="liveMonitorImg" alt="Fotograma del directo" hidden>
+              <div class="visorEmpty" id="liveMonitorEmpty">El monitor se activará al iniciar el directo</div>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <label class="switch"><input type="checkbox" id="liveMonitorPause"> Pausar monitor</label>
+              <span class="muted" id="liveMonitorTime" style="margin-left:auto"></span>
+            </div>
           </div>
         </div>
       </div>
@@ -1780,6 +1842,7 @@ document.querySelectorAll(".tabs [data-src]").forEach(btn=>{
     S.source=btn.dataset.src;
     $("src-file").hidden=S.source!=="file";
     $("src-url").hidden=S.source!=="url";
+    if(S.source==="url") clearFileVisor(); else clearUrlVisor();
   });
 });
 
@@ -1787,7 +1850,7 @@ document.querySelectorAll(".tabs [data-src]").forEach(btn=>{
 $("btnPick").addEventListener("click", async ()=>{
   try{
     const r=await api("/api/pick-file",{method:"POST"});
-    if(r.path){ $("filePath").value=r.path; toast("Video seleccionado", "ok"); }
+    if(r.path){ $("filePath").value=r.path; clearFileVisor(); toast("Video seleccionado", "ok"); }
   }catch(e){ toast(e.message,"err"); }
 });
 
@@ -1797,6 +1860,7 @@ const dz=$("dropzone");
 dz.addEventListener("drop",e=>{ if(e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]); });
 
 function uploadFile(file){
+  showFileVisor(file);
   const bar=$("uploadBar"), fill=bar.querySelector("i");
   bar.classList.add("on"); fill.style.width="0%";
   const xhr=new XMLHttpRequest();
@@ -1814,6 +1878,243 @@ function uploadFile(file){
   xhr.onerror=()=>{ bar.classList.remove("on"); toast("Falló la subida","err"); };
   xhr.send(file);
 }
+
+/* ---------------- Visor 1.0: archivo local ---------------- */
+let fileVisorBlob=null, fileVisorFile=null;
+
+function fmtClock(s){
+  s=Math.max(0,Math.round(Number(s)||0));
+  const h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
+  return h?`${h}:${String(m).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`:`${m}:${String(s%60).padStart(2,"0")}`;
+}
+/* Metadatos del visor: siempre textContent (nada de innerHTML con datos externos). */
+function setVisorMeta(el, items){
+  el.textContent="";
+  items.forEach(([k,v])=>{
+    if(v==null || v==="") return;
+    const span=document.createElement("span");
+    span.textContent=`${k}: ${v}`;
+    el.appendChild(span);
+  });
+}
+function clearFileVisor(){
+  const v=$("fileVisorVideo");
+  if(fileVisorBlob){ URL.revokeObjectURL(fileVisorBlob); fileVisorBlob=null; }
+  fileVisorFile=null;
+  v.removeAttribute("src"); v.load();
+  v.hidden=false;
+  $("fileVisor").hidden=true;
+  $("fileVisorError").hidden=true;
+  $("fileVisorMeta").textContent="";
+}
+function showFileVisor(file){
+  if(!file) return;
+  if(fileVisorBlob) URL.revokeObjectURL(fileVisorBlob);
+  fileVisorFile=file;
+  fileVisorBlob=URL.createObjectURL(file);
+  const v=$("fileVisorVideo");
+  v.hidden=false;
+  $("fileVisorError").hidden=true;
+  $("fileVisor").hidden=false;
+  v.src=fileVisorBlob;
+  setVisorMeta($("fileVisorMeta"),[["Archivo",file.name],["Tamaño",fmtBytes(file.size)]]);
+}
+$("fileVisorVideo").addEventListener("loadedmetadata",()=>{
+  const v=$("fileVisorVideo");
+  setVisorMeta($("fileVisorMeta"),[
+    ["Archivo",fileVisorFile?fileVisorFile.name:""],
+    ["Tamaño",fileVisorFile?fmtBytes(fileVisorFile.size):""],
+    ["Resolución",v.videoWidth?`${v.videoWidth} x ${v.videoHeight}`:""],
+    ["Duración",isFinite(v.duration)&&v.duration>0?fmtClock(v.duration):""],
+  ]);
+});
+$("fileVisorVideo").addEventListener("error",()=>{
+  if(!fileVisorBlob) return;  // error de limpieza (sin src): se ignora
+  $("fileVisorVideo").hidden=true;
+  $("fileVisorError").hidden=false;
+});
+/* Si el usuario edita la ruta a mano, la vista previa del blob ya no aplica. */
+$("filePath").addEventListener("input",()=>{ if(fileVisorBlob) clearFileVisor(); });
+
+/* ---------------- Visor 1.0: link de video ---------------- */
+let urlPreviewTimer=null, urlPreviewSeq=0, urlVisorData=null, urlVisorMode="thumb";
+
+function safeHttpUrl(u){
+  const t=String(u||"").trim();
+  return /^https?:\/\//i.test(t)?t:"";
+}
+function safeEmbedUrl(u){
+  const t=safeHttpUrl(u);
+  return /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}(?:[?#]|$)/.test(t)?t:"";
+}
+function clearUrlVisor(){
+  urlPreviewSeq++;  // invalida cualquier respuesta en vuelo
+  if(urlPreviewTimer){ clearTimeout(urlPreviewTimer); urlPreviewTimer=null; }
+  urlVisorData=null; urlVisorMode="thumb";
+  $("urlVisor").hidden=true;
+  $("urlPreviewState").textContent="";
+  $("urlVisorTitle").textContent="";
+  $("urlVisorMeta").textContent="";
+  $("urlVisorLive").hidden=true;
+  $("btnVisorToggle").hidden=true;
+  $("urlVisorNote").hidden=true;
+  const iframe=$("urlVisorMedia").querySelector("iframe");
+  if(iframe) iframe.remove();
+  const thumb=$("urlVisorThumb");
+  thumb.onerror=null; thumb.hidden=true; thumb.removeAttribute("src");
+  $("urlVisorEmpty").hidden=false;
+}
+async function requestUrlPreview(url){
+  const seq=++urlPreviewSeq;
+  $("urlPreviewState").textContent="Consultando video...";
+  try{
+    const r=await api("/api/sources/preview",{method:"POST",body:JSON.stringify({url})});
+    if(seq!==urlPreviewSeq || $("urlPath").value.trim()!==url) return;  // respuesta vieja
+    $("urlPreviewState").textContent="";
+    renderUrlPreview(r.preview||{});
+  }catch(e){
+    if(seq!==urlPreviewSeq || $("urlPath").value.trim()!==url) return;
+    $("urlVisor").hidden=true;
+    $("urlPreviewState").textContent=e.message||"No pude consultar el link.";
+  }
+}
+function renderUrlPreview(p){
+  urlVisorData=p; urlVisorMode="thumb";
+  $("urlVisorTitle").textContent=p.title||"Sin título";
+  $("urlVisorLive").hidden=!p.is_live;
+  setVisorMeta($("urlVisorMeta"),[
+    ["Canal",p.channel||""],
+    ["Duración",p.is_live?"En vivo":(p.duration?fmtClock(p.duration):"")],
+    ["Plataforma",p.extractor||""],
+  ]);
+  const iframe=$("urlVisorMedia").querySelector("iframe");
+  if(iframe) iframe.remove();
+  const thumb=$("urlVisorThumb");
+  const thumbUrl=safeHttpUrl(p.thumbnail);
+  if(thumbUrl){
+    thumb.onerror=()=>{ thumb.hidden=true; $("urlVisorEmpty").hidden=false; };
+    thumb.src=thumbUrl;
+    thumb.hidden=false; $("urlVisorEmpty").hidden=true;
+  }else{
+    thumb.onerror=null; thumb.removeAttribute("src");
+    thumb.hidden=true; $("urlVisorEmpty").hidden=false;
+  }
+  const canEmbed=p.can_embed===true && !!safeEmbedUrl(p.embed_url);
+  $("btnVisorToggle").hidden=!canEmbed;
+  $("btnVisorToggle").textContent="Reproducir acá";
+  $("urlVisorNote").hidden=canEmbed;
+  $("urlVisor").hidden=false;
+}
+$("btnVisorToggle").addEventListener("click",()=>{
+  const p=urlVisorData;
+  if(!p) return;
+  const embed=safeEmbedUrl(p.embed_url);
+  if(urlVisorMode==="thumb" && embed){
+    const iframe=document.createElement("iframe");
+    iframe.setAttribute("allowfullscreen","");
+    iframe.setAttribute("referrerpolicy","strict-origin-when-cross-origin");
+    iframe.setAttribute("allow","accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
+    iframe.title="Reproductor del video";
+    iframe.src=embed;
+    $("urlVisorThumb").hidden=true;
+    $("urlVisorEmpty").hidden=true;
+    $("urlVisorMedia").appendChild(iframe);
+    urlVisorMode="player";
+    $("btnVisorToggle").textContent="Ver miniatura";
+  }else{
+    const iframe=$("urlVisorMedia").querySelector("iframe");
+    if(iframe) iframe.remove();
+    urlVisorMode="thumb";
+    $("btnVisorToggle").textContent="Reproducir acá";
+    if(safeHttpUrl(p.thumbnail)){ $("urlVisorThumb").hidden=false; $("urlVisorEmpty").hidden=true; }
+    else{ $("urlVisorThumb").hidden=true; $("urlVisorEmpty").hidden=false; }
+  }
+});
+function scheduleUrlPreview(){
+  if(urlPreviewTimer){ clearTimeout(urlPreviewTimer); urlPreviewTimer=null; }
+  const url=$("urlPath").value.trim();
+  if(!url){ clearUrlVisor(); return; }
+  if(!safeHttpUrl(url)){ $("urlPreviewState").textContent=""; $("urlVisor").hidden=true; return; }
+  urlPreviewTimer=setTimeout(()=>{ urlPreviewTimer=null; requestUrlPreview(url); },700);
+}
+$("urlPath").addEventListener("input",scheduleUrlPreview);
+$("btnUrlPreview").addEventListener("click",()=>{
+  const url=$("urlPath").value.trim();
+  if(!url){ $("urlPreviewState").textContent="Pegá un link primero."; return; }
+  if(!safeHttpUrl(url)){ $("urlPreviewState").textContent="El link tiene que empezar con http:// o https://"; return; }
+  if(urlPreviewTimer){ clearTimeout(urlPreviewTimer); urlPreviewTimer=null; }
+  requestUrlPreview(url);
+});
+
+/* ---------------- Visor 1.0: monitor del directo ---------------- */
+let liveMonitorTimer=null, liveMonitorBusy=false;
+
+function setMonitorChip(text, cls){
+  const chip=$("liveMonitorChip");
+  chip.textContent=text;
+  chip.className="chip "+(cls||"");
+}
+function resetLiveMonitor(){
+  if(liveMonitorTimer){ clearInterval(liveMonitorTimer); liveMonitorTimer=null; }
+  liveMonitorBusy=false;
+  const img=$("liveMonitorImg");
+  img.hidden=true; img.removeAttribute("src");
+  $("liveMonitorTime").textContent="";
+  $("liveMonitorEmpty").textContent="El monitor se activará al iniciar el directo";
+  $("liveMonitorEmpty").hidden=false;
+  setMonitorChip("inactivo","");
+}
+function stopLiveMonitor(text, cls){
+  if(liveMonitorTimer){ clearInterval(liveMonitorTimer); liveMonitorTimer=null; }
+  liveMonitorBusy=false;
+  if(text) setMonitorChip(text, cls);
+}
+function fetchLiveFrame(){
+  if(liveMonitorBusy || !liveMonitorTimer) return;
+  if($("liveMonitorPause").checked){ stopLiveMonitor("pausado","warn"); return; }
+  liveMonitorBusy=true;
+  /* Precarga en memoria: el <img> visible solo se actualiza si el frame llegó. */
+  const img=new Image();
+  const guard=setTimeout(()=>{ img.onload=null; img.onerror=null; liveMonitorBusy=false; },8000);
+  img.onload=()=>{
+    clearTimeout(guard);
+    liveMonitorBusy=false;
+    if(!liveMonitorTimer) return;
+    const visible=$("liveMonitorImg");
+    visible.src=img.src;
+    visible.hidden=false;
+    $("liveMonitorEmpty").hidden=true;
+    $("liveMonitorTime").textContent="Último fotograma: "+new Date().toLocaleTimeString("es-AR",{hour12:false});
+    setMonitorChip("en vivo","run");
+  };
+  img.onerror=()=>{
+    clearTimeout(guard);
+    liveMonitorBusy=false;
+    if(!liveMonitorTimer) return;
+    /* 404/error: nunca imagen rota; se mantiene el último fotograma válido. */
+    if(!$("liveMonitorImg").getAttribute("src")){
+      $("liveMonitorEmpty").textContent="Esperando primer fotograma del directo...";
+      $("liveMonitorEmpty").hidden=false;
+      setMonitorChip("esperando","run");
+    }
+  };
+  img.src=mediaUrl("/media/live-frame")+"&ts="+Date.now();
+}
+function startLiveMonitor(){
+  if(liveMonitorTimer) return;  // nunca intervalos duplicados
+  if($("liveMonitorPause").checked){ setMonitorChip("pausado","warn"); return; }
+  if(!$("liveMonitorImg").getAttribute("src")){
+    $("liveMonitorEmpty").textContent="Esperando primer fotograma del directo...";
+    $("liveMonitorEmpty").hidden=false;
+  }
+  setMonitorChip("conectando","run");
+  liveMonitorTimer=setInterval(fetchLiveFrame,3000);
+  fetchLiveFrame();
+}
+$("liveMonitorPause").addEventListener("change",()=>{
+  if($("liveMonitorPause").checked) stopLiveMonitor("pausado","warn");
+  else if(S.liveJobId) startLiveMonitor();
+});
 
 /* ---------------- Opciones ---------------- */
 function chosenPlatforms(scope){
@@ -1924,6 +2225,8 @@ async function startJob(payload, which){
       $("liveStatus").innerHTML='<span class="pulse"></span> grabando';
       $("liveMeta").textContent="Iniciando...";
       $("liveLog").innerHTML="";
+      resetLiveMonitor();
+      startLiveMonitor();
     } else {
       setJobUI("running","Iniciando...");
     }
@@ -1932,7 +2235,7 @@ async function startJob(payload, which){
     if(which==="live"){ S.liveJobId=id; } else { S.jobId=id; }
     toast("Trabajo iniciado","ok");
     pollJob(id, which);
-  }catch(e){ setJobUI("inactivo",""); toast(e.message,"err"); }
+  }catch(e){ if(which==="live") resetLiveMonitor(); setJobUI("inactivo",""); toast(e.message,"err"); }
 }
 
 async function pollJob(id, which){
@@ -1953,10 +2256,13 @@ async function pollJob(id, which){
       setJobUI(job.status, metaEl.textContent);
     }
     if(job.status==="running"){
+      if(which==="live" && !liveMonitorTimer && !$("liveMonitorPause").checked) startLiveMonitor();
       setTimeout(()=>pollJob(id,which), 1000);
     }else{
       if(which==="live"){
         S.liveJobId=null;
+        stopLiveMonitor(job.status==="error"?"error":job.status==="stopped"?"detenido":"finalizado",
+                        job.status==="error"?"bad":"ok");
         $("btnLiveStop").hidden=true;
         $("btnLiveStart").disabled=false;
         $("btnProcess").disabled=false;
@@ -1969,7 +2275,7 @@ async function pollJob(id, which){
       if(job.status==="stopped") toast("Trabajo detenido","ok");
     }
   }catch(e){
-    if(which==="live"){ $("btnLiveStart").disabled=false; $("btnLiveStop").hidden=true; }
+    if(which==="live"){ stopLiveMonitor("sin conexión","bad"); $("btnLiveStart").disabled=false; $("btnLiveStop").hidden=true; }
     else setJobUI("inactivo","");
     toast(e.message,"err");
   }
@@ -2562,6 +2868,8 @@ async function reconnectJob(){
       $("liveStatus").className="chip run";
       $("liveStatus").innerHTML='<span class="pulse"></span> grabando';
       $("liveMeta").textContent=(job&&job.label)||"Reconectando al directo...";
+      resetLiveMonitor();
+      startLiveMonitor();
       pollJob(activeId,"live");
     }else{
       S.jobId=activeId;
