@@ -27,14 +27,23 @@ from .analyze import editorial_presets as resolve_presets
 from .clips import delete_clip, list_clips, load_clip, update_clip_metadata
 from .config import LLM_KEY, llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
 from .live import extract_live_frame_jpeg, latest_live_segment, watch
-from .media import find_tool
+from .media import find_tool, trim_local_range
 from .pipeline import process_summary, process_video
 from .publish import publish_clip
 from .setup import run_setup
 from .sources import download, preview_url
 from .state import State
 from .taskqueue import TaskContext, TaskQueue
-from .util import deep_merge, ensure_dir, open_folder, read_json, write_json
+from .util import (
+    deep_merge,
+    ensure_dir,
+    format_timecode,
+    normalize_range,
+    open_folder,
+    range_suffix,
+    read_json,
+    write_json,
+)
 
 TOKEN = secrets.token_urlsafe(24)
 PLATFORMS = ("tiktok", "instagram", "facebook")
@@ -63,6 +72,8 @@ class Job:
         self.status = "running"
         self.error = ""
         self.clips = []
+        # Rango Desde/Hasta (segundos) si el trabajo es un recorte; None = completo.
+        self.range: tuple | None = None
         self.started = time.time()
         self.finished = None
         self.stop_event = threading.Event()
@@ -120,6 +131,7 @@ class Job:
             "error": self.error,
             "elapsed": round(elapsed, 1),
             "clips": clips,
+            "range": list(self.range) if self.range else None,
             "logs": list(self.logs)[-tail:],
         }
 
@@ -313,13 +325,24 @@ class Hub:
     def start(self, payload: dict) -> Job:
         kind = str(payload.get("kind") or "file")
         source = str(payload.get("source") or "").strip()
+        # Rango Desde/Hasta (Crear url/file): validar ANTES de crear el job.
+        # ValueError -> /api/process responde 400 sin encolar. No afecta a live.
+        range_start = range_end = None
+        if kind in ("url", "file"):
+            range_start, range_end = normalize_range(
+                payload.get("range_start"), payload.get("range_end"))
         with self.lock:
             running = [j for j in self.jobs.values() if j.status == "running"]
             if kind == "live" and any(j.kind == "live" for j in running):
                 raise RuntimeError("Ya hay un directo en curso. Espera a que termine o detenlo.")
             job = Job(kind, self._job_label(kind, source), data_dir=Path(self.cfg.data))
+            if range_start is not None or range_end is not None:
+                job.range = (range_start, range_end)
             self.jobs[job.id] = job
             self._refresh_active_locked()
+        if job.range:
+            job.log(f"[..] tramo solicitado: {format_timecode(job.range[0])} -> "
+                    f"{format_timecode(job.range[1]) if job.range[1] is not None else 'final'}")
         if kind == "live":
             # La captura NO entra a la cola: graba sin bloquearse. Solo el
             # procesamiento de sus ventanas se encola (prioridad baja).
@@ -385,6 +408,13 @@ class Hub:
             source = str(inner.get("source") or "").strip()
             job = Job(kind, self._job_label(kind, source),
                       data_dir=Path(self.cfg.data), job_id=job_id or None)
+            if kind in ("url", "file"):
+                try:
+                    r_start, r_end = normalize_range(inner.get("range_start"), inner.get("range_end"))
+                    if r_start is not None or r_end is not None:
+                        job.range = (r_start, r_end)
+                except ValueError:
+                    pass  # payload viejo invalido: _run lo rechazara con error limpio
             with self.lock:
                 self.jobs[job.id] = job
                 self._refresh_active_locked()
@@ -497,6 +527,14 @@ class Hub:
                     source = (self.home / source).resolve()
                 if not source.exists():
                     raise FileNotFoundError(f"No existe el archivo: {source}")
+                r_start, r_end = normalize_range(payload.get("range_start"), payload.get("range_end"))
+                if r_start is not None or r_end is not None:
+                    # Recorte por rango: el tramo va a un temporal de trabajo bajo
+                    # data/trims; Whisper y el analisis solo ven ese fragmento.
+                    # El original del usuario no se modifica.
+                    trims = ensure_dir(Path(cfg.data) / "trims")
+                    target = trims / f"{source.stem}{range_suffix(r_start, r_end)}{source.suffix or '.mp4'}"
+                    source = trim_local_range(source, target, r_start, r_end, cfg, log=job.log)
                 clips = process_video(
                     source, cfg, mode=mode, platforms=platforms,
                     max_clips=_int(payload.get("clips")),
@@ -512,7 +550,8 @@ class Hub:
                 url = str(payload.get("source") or "").strip()
                 if not url:
                     raise RuntimeError("Falta el link.")
-                path = download(url, cfg, log=job.log)
+                path = download(url, cfg, start=payload.get("range_start"),
+                                end=payload.get("range_end"), log=job.log)
                 clips = process_video(
                     path, cfg, mode=mode, platforms=platforms,
                     max_clips=_int(payload.get("clips")),
@@ -1449,7 +1488,12 @@ def make_handler(hub: Hub, index_html: str):
             try:
                 if path == "/api/process":
                     payload = self._read_json()
-                    job = hub.start(payload)
+                    try:
+                        job = hub.start(payload)
+                    except ValueError as exc:
+                        # Rango Desde/Hasta invalido: 400 limpio, sin crear job.
+                        self._json(400, {"error": str(exc)})
+                        return
                     self._json(200, {"job": job.snapshot(5)})
                     return
                 if path == "/api/setup":

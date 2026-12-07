@@ -7,7 +7,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .util import ensure_dir, run
+from .util import ensure_dir, format_timecode, normalize_range, run
 
 
 @dataclass
@@ -133,3 +133,53 @@ def probe(path: Path, cfg=None) -> MediaInfo:
         vcodec=video.get("codec_name") or "",
         acodec=audio.get("codec_name") or "",
     )
+
+
+def trim_local_range(src_path, out_path, start, end, cfg, *, log=print) -> Path:
+    """Recorta el tramo [Desde, Hasta) de un video local SIN recomprimir.
+
+    `-ss` antes de `-i` (busqueda rapida) + `-t` (duracion del tramo) +
+    `-c copy -avoid_negative_ts make_zero`: extrae en segundos, sin tocar el
+    original del usuario. Si el contenedor/codec no se deja copiar, degrada
+    con aviso a un re-encode ligero (libx264 veryfast + aac).
+
+    start/end aceptan segundos, MM:SS o HH:MM:SS; solo 'Hasta' asume Desde=0.
+    El corte por copia se ajusta al keyframe anterior (rapido, sin re-codificar);
+    el render final del clip vertical ya re-codifica con precision.
+    """
+    start, end = normalize_range(start, end)
+    if start is None and end is None:
+        raise ValueError("Falta el rango: indica Desde y/o Hasta")
+    src = Path(src_path)
+    if not src.is_file():
+        raise RuntimeError(f"No existe el archivo: {src}")
+    out = Path(out_path)
+    ensure_dir(out.parent)
+
+    s = float(start or 0.0)
+    base = [ffmpeg(cfg), "-y", "-hide_banner", "-v", "error",
+            "-ss", f"{s:.3f}", "-i", str(src)]
+    if end is not None:
+        base += ["-t", f"{float(end) - s:.3f}"]
+
+    attempts = [
+        ("copia directa", ["-c", "copy", "-avoid_negative_ts", "make_zero"]),
+        ("recodificado ligero", ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                                 "-c:a", "aac", "-avoid_negative_ts", "make_zero"]),
+    ]
+    last_error = ""
+    for label, codec_args in attempts:
+        if out.exists():
+            try:
+                out.unlink()
+            except OSError:
+                pass
+        proc = run([*base, *codec_args, str(out)], timeout=1800)
+        if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
+            if label != "copia directa":
+                log(f"[aviso] la copia directa fallo; tramo recortado con {label}.")
+            log(f"[ok] tramo local listo: {out.name} "
+                f"({format_timecode(s)} -> {format_timecode(end) if end is not None else 'final'})")
+            return out
+        last_error = proc.stderr or ""
+    raise RuntimeError(f"No pude recortar el tramo del video:\n{last_error[-800:]}")

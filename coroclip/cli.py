@@ -9,12 +9,14 @@ from .clips import load_clip
 from .config import load_config
 from .doctor import run_doctor
 from .live import watch
+from .media import trim_local_range
 from .pipeline import process_summary, process_video
 from .publish import publish_clip
 from .publish.server import serve
 from .setup import run_setup
 from .sources import download
 from .state import State
+from .util import ensure_dir, normalize_range, range_suffix
 
 MODES = ["local", "api", "dry-run", "none"]
 
@@ -22,6 +24,8 @@ MODES = ["local", "api", "dry-run", "none"]
 def _clip_args(parser: argparse.ArgumentParser):
     parser.add_argument("--clips", type=int, help="cuantos clips generar")
     parser.add_argument("--target", type=float, help="duracion ideal del clip (segundos)")
+    parser.add_argument("--start", help="recorte Desde: segundos, MM:SS o HH:MM:SS (ej. 14:00)")
+    parser.add_argument("--end", help="recorte Hasta: segundos, MM:SS o HH:MM:SS (ej. 18:00)")
     parser.add_argument("--layout", choices=["auto", "blur", "crop", "fit", "face"])
     parser.add_argument("--language", help="idioma del audio: auto, es, en, pt, fr")
     parser.add_argument("--output-lang", choices=["original", "es", "en", "pt", "fr"],
@@ -257,11 +261,29 @@ def main(argv=None) -> int:
         source = Path(args.source).expanduser()
         if not source.is_absolute():
             source = (Path.cwd() / source).resolve()
+        try:
+            r_start, r_end = normalize_range(args.start, args.end)
+        except ValueError as exc:
+            print(str(exc))
+            return 2
+        if r_start is not None or r_end is not None:
+            if not source.is_file():
+                print(f"No existe el archivo: {source}")
+                return 2
+            # El tramo va a un temporal bajo data/trims; el original no se toca.
+            trims = ensure_dir(Path(cfg.data) / "trims")
+            target = trims / f"{source.stem}{range_suffix(r_start, r_end)}{source.suffix or '.mp4'}"
+            source = trim_local_range(source, target, r_start, r_end, cfg)
         _run_pipeline(source, cfg, args)
         return 0
 
     if args.command == "url":
-        source = download(args.source, cfg)
+        try:
+            normalize_range(args.start, args.end)
+        except ValueError as exc:
+            print(str(exc))
+            return 2
+        source = download(args.source, cfg, start=args.start, end=args.end)
         _run_pipeline(source, cfg, args)
         return 0
 

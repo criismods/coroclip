@@ -8,7 +8,14 @@ import sys
 from pathlib import Path
 
 from .media import ffmpeg
-from .util import ensure_dir, run
+from .util import (
+    ensure_dir,
+    format_timecode,
+    normalize_range,
+    parse_timecode,
+    range_suffix,
+    run,
+)
 
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
 
@@ -217,11 +224,17 @@ def _newest(outdir: Path, video_id: str = "") -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime)
 
 
-def _download_opts(cfg, template: str, hook=None) -> dict:
+def _download_opts(cfg, template: str, hook=None, start=None, end=None) -> dict:
     """Opciones reales de YoutubeDL para la descarga (sin cookies por defecto).
 
     Separado de download() para poder probarlas offline: yt_dlp.YoutubeDL(opts)
     valida js_runtimes en el constructor (dict {runtime: {config}}, nunca lista).
+
+    Con rango activo (start/end ya normalizados) se usa download_range_func de
+    la API de Python: yt-dlp baja SOLO ese tramo (ahorra ancho de banda).
+    force_keyframes_at_cuts=False evita re-codificar durante la bajada; el
+    render final del clip vertical ya re-codifica. ffmpeg_location es necesario
+    para que yt-dlp aplique los cortes en Windows.
     """
     opts = {
         "outtmpl": template,
@@ -234,6 +247,13 @@ def _download_opts(cfg, template: str, hook=None) -> dict:
     }
     if hook is not None:
         opts["progress_hooks"] = [hook]
+    if start is not None or end is not None:
+        from yt_dlp.utils import download_range_func
+
+        s = float(start or 0.0)
+        e = float(end) if end is not None else float("inf")
+        opts["download_ranges"] = download_range_func(None, [(s, e)])
+        opts["force_keyframes_at_cuts"] = False
     opts.update(js_runtime_opts())
     try:
         opts["ffmpeg_location"] = str(Path(ffmpeg(cfg)).parent)
@@ -242,9 +262,18 @@ def _download_opts(cfg, template: str, hook=None) -> dict:
     return opts
 
 
-def download(url: str, cfg, log=print) -> Path:
+def download(url: str, cfg, *, start=None, end=None, log=print) -> Path:
+    """Descarga un video (o SOLO un tramo si start/end estan definidos).
+
+    start/end aceptan segundos, MM:SS o HH:MM:SS (normalize_range). Sin rango
+    (None, None) el comportamiento es identico al de siempre.
+    """
+    start, end = normalize_range(start, end)
+    has_range = start is not None or end is not None
     outdir = ensure_dir(Path(cfg.data) / "downloads")
-    template = str(outdir / "%(title).70s-%(id)s.%(ext)s")
+    # Sufijo del tramo en el nombre: no pisar la descarga completa u otro tramo.
+    suffix = range_suffix(start, end) if has_range else ""
+    template = str(outdir / f"%(title).70s-%(id)s{suffix}.%(ext)s")
 
     try:
         from yt_dlp import YoutubeDL
@@ -266,8 +295,11 @@ def download(url: str, cfg, log=print) -> Path:
             elif data.get("status") == "finished":
                 log("[ok] descarga completa, uniendo pistas...")
 
-        opts = _download_opts(cfg, template, hook)
+        opts = _download_opts(cfg, template, hook, start, end)
 
+        if has_range:
+            log(f"[sources] descargando tramo {format_timecode(start)} -> "
+                f"{format_timecode(end) if end is not None else 'final'}")
         log(f"[..] descargando {url}")
         # Cookies solo como respaldo: logueado, YouTube exige PO token y rompe
         # videos que andan bien anonimos. Se reintenta con cookies SOLO si pide login.
@@ -295,6 +327,13 @@ def download(url: str, cfg, log=print) -> Path:
         raise RuntimeError("La descarga termino pero no encontre el archivo.")
 
     # Respaldo por linea de comandos (proyecto sin empaquetar)
+    range_flags = []
+    if has_range:
+        s = float(start or 0.0)
+        e = float(end) if end is not None else float("inf")
+        # Equivalente CLI de download_ranges; sin --force-keyframes-at-cuts
+        # para bajar rapido sin re-codificar (el render final ya re-codifica).
+        range_flags = ["--download-sections", f"*{s}-{e}"]
     cmd = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist", "--no-warnings", "--newline",
@@ -302,6 +341,7 @@ def download(url: str, cfg, log=print) -> Path:
         "--merge-output-format", "mp4",
         "--print", "after_move:filepath",
         "-o", template,
+        *range_flags,
         *js_runtime_args(),
         url,
     ]
@@ -309,6 +349,9 @@ def download(url: str, cfg, log=print) -> Path:
         cmd[3:3] = ["--ffmpeg-location", str(Path(ffmpeg(cfg)).parent)]
     except Exception:  # noqa: BLE001
         pass
+    if has_range:
+        log(f"[sources] descargando tramo {format_timecode(start)} -> "
+            f"{format_timecode(end) if end is not None else 'final'}")
     log(f"[..] descargando {url}")
     proc = run(cmd, timeout=10800)
     if proc.returncode != 0 and _needs_login(proc.stderr) and cookie_args(cfg):
