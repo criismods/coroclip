@@ -509,6 +509,48 @@
     color:var(--muted);font-size:13.5px;font-weight:500;line-height:1.5;
   }
 
+  /* ---------- Editor de clips basado en texto ---------- */
+  .textEditorBox{width:min(980px,100%);background:linear-gradient(180deg,#151b2c,#0d1220)}
+  .textEditorTitleLine{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .textEditorSummary{display:flex;align-items:center;gap:9px 18px;flex-wrap:wrap;margin:10px 0;color:#b8c3d9;font-size:12.5px}
+  .textEditorSummary b{color:#fff;font-weight:650}
+  .textEditorStyle{display:inline-flex;align-items:center;gap:8px;margin-left:auto;color:var(--muted);font-size:12px}
+  .textEditorStyle select{width:auto;min-width:155px;padding:7px 10px;border-radius:9px;font-size:12px}
+  .textEditorBanner{margin:12px 0;padding:11px 13px;font-size:12.5px}
+  .textEditorWords{
+    min-height:150px;max-height:42vh;overflow:auto;display:flex;align-content:flex-start;gap:8px;flex-wrap:wrap;
+    padding:15px;border:1px solid var(--border);border-radius:14px;background:rgba(7,9,15,.82);
+    box-shadow:inset 0 2px 10px rgba(0,0,0,.38);
+  }
+  .textWord{
+    appearance:none;display:inline-flex;align-items:center;min-height:34px;padding:6px 10px;border-radius:9px;
+    border:1px solid rgba(255,255,255,.12);background:linear-gradient(180deg,#20283d,#171e2f);color:#eef2fb;
+    font-size:13px;font-weight:600;line-height:1.3;box-shadow:0 3px 9px rgba(0,0,0,.22);
+    transition:border-color .14s ease,background .14s ease,opacity .14s ease,transform .14s ease;
+  }
+  .textWord:hover{border-color:rgba(132,102,255,.55);background:#252e47;transform:translateY(-1px)}
+  .textWord.deleted{
+    color:#d88b99;background:rgba(116,40,55,.16);border-color:rgba(255,92,122,.25);
+    text-decoration:line-through;text-decoration-thickness:1.5px;opacity:.58;box-shadow:none;
+  }
+  .textWordInput{
+    width:auto;min-width:80px;max-width:280px;min-height:34px;padding:5px 9px;border-radius:9px;
+    border:1px solid rgba(132,102,255,.8);background:#090d17;color:#fff;font-size:13px;font-weight:600;
+    box-shadow:0 0 0 3px rgba(132,102,255,.16);outline:none;
+  }
+  .textEditorMessage{min-height:22px;margin-top:10px;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+  .textEditorMessage.ok{color:#8ff0c9}
+  .textEditorMessage.err{color:#ff9aae}
+  .textEditorProgress{margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:13px;background:rgba(7,9,15,.62)}
+  .textEditorLog{height:150px;min-height:100px;margin-top:10px;font-size:11.5px}
+  .textEditorActions{margin-top:14px}
+  .textEditorActions .btn{flex:0 0 auto}
+  @media (max-width:640px){
+    .textEditorStyle{width:100%;margin-left:0;justify-content:space-between}
+    .textEditorWords{padding:11px;max-height:38vh}
+    .textEditorActions .btn{width:100%}
+  }
+
   /* ---------- Toast ---------- */
   #toast{position:fixed;right:22px;bottom:22px;display:flex;flex-direction:column;gap:10px;z-index:80}
   .toast{
@@ -1371,6 +1413,55 @@
   </div>
 </div>
 
+<!-- Editor de clips basado en texto (sin IDs nuevos: conserva la interfaz previa) -->
+<div class="modal" data-text-editor="modal" role="dialog" aria-modal="true" aria-label="Editar transcripción del clip" hidden>
+  <div class="modalBox textEditorBox">
+    <div class="modalHead">
+      <div>
+        <div class="textEditorTitleLine">
+          <h3 data-text-editor="title">Editar texto</h3>
+          <span class="chip warn" data-text-editor="edited" hidden>Editado</span>
+        </div>
+        <div class="muted" data-text-editor="subtitle">Clic: cortar · Doble clic: corregir</div>
+      </div>
+      <button class="x" data-text-action="close" aria-label="Cerrar editor">✕</button>
+    </div>
+    <div class="textEditorSummary">
+      <span data-text-editor="durations"><b>Original</b> — → <b>Estimada</b> —</span>
+      <span data-text-editor="counts">0 activas · 0 cortadas</span>
+      <label class="textEditorStyle">Estilo de subtítulos
+        <select data-text-editor="style">
+          <option value="hormozi">Hormozi viral</option>
+          <option value="neon">Neón luminoso</option>
+          <option value="minimal">Minimal moderno</option>
+          <option value="pop">Pop viral</option>
+          <option value="karaoke">Karaoke</option>
+          <option value="box">Caja</option>
+        </select>
+      </label>
+    </div>
+    <div class="banner textEditorBanner" data-text-editor="blocked" hidden>
+      <span>⚠️</span><div class="grow" data-text-editor="blockedReason"></div>
+    </div>
+    <p class="hint" style="margin:0 0 10px">Clic: cortar · Doble clic: corregir. Enter aplica, Escape cancela. La duración estimada se actualiza al guardar.</p>
+    <div class="textEditorWords" data-text-editor="words" aria-label="Palabras de la transcripción"></div>
+    <div class="textEditorMessage" data-text-editor="message" role="status" aria-live="polite"></div>
+    <div class="textEditorProgress" data-text-editor="progress" hidden>
+      <div class="row">
+        <b data-text-editor="jobMeta">Re-render en curso</b>
+        <button class="btn danger small" data-text-action="stop" style="margin-left:auto">Detener</button>
+      </div>
+      <div class="log textEditorLog" data-text-editor="log" aria-label="Progreso del re-render"></div>
+    </div>
+    <div class="row end textEditorActions">
+      <button class="btn small" data-text-action="play" hidden>Reproducir resultado</button>
+      <button class="btn small ghost" data-text-action="reset" hidden>Restaurar original</button>
+      <button class="btn small" data-text-action="save">Guardar texto</button>
+      <button class="btn primary" data-text-action="rerender">Aplicar y re-renderizar</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -1378,6 +1469,10 @@
 const TOKEN = document.querySelector('meta[name="vc-token"]').content;
 const $ = (id) => document.getElementById(id);
 const S = { info:null, clips:[], jobId:null, jobTimer:null, liveJobId:null, source:"file", publishClip:null, loaded:false, llmLoaded:false, renderLoaded:false, coverClip:null };
+S.textEditor={
+  clip:null, data:null, words:[], loadSeq:0, loading:false, saving:false, resetting:false,
+  dirty:false, jobId:null, jobStatus:"", jobTimer:null, clickTimers:new Map(), cacheBust:0
+};
 
 const VIEWS = {
   create:{title:"Crear clips", sub:"Convertí un video en clips verticales con subtítulos."},
@@ -2643,6 +2738,7 @@ function renderClips(){
         <div class="clipActions">
           <button class="btn small" data-act="play">Reproducir</button>
           <button class="btn small" data-act="edit">Editar</button>
+          <button class="btn small" data-act="text">Editar texto</button>
           <button class="btn small" data-act="folder">Carpeta</button>
           <button class="btn small" data-act="cover">Portada</button>
           <button class="btn small" data-act="publish">Publicar</button>
@@ -2664,6 +2760,7 @@ $("clipsGrid").addEventListener("click", async (e)=>{
   if(!act) return;
   if(act==="play") openPlayer(clip);
   else if(act==="edit") openEdit(clip);
+  else if(act==="text") openTextEditor(clip);
   else if(act==="folder") await openThing({kind:"clip",clip_id:id});
   else if(act==="cover") openCover(clip);
   else if(act==="publish") openPublish(clip);
@@ -2909,14 +3006,16 @@ function playerErrorShow(){
 }
 $("playerVideo").addEventListener("error",playerErrorShow);
 $("playerVideo").addEventListener("loadeddata",playerErrorClear);
-function openPlayer(clip){
+function openPlayer(clip, cacheVersion){
   if(!clip) return;
   $("playerTitle").textContent=clip.title||"Clip";
   $("playerMeta").textContent=`${fmtDur(clip.duration)} · score ${Number(clip.score||0).toFixed(2)} · ${clip.id}`;
   const v=$("playerVideo");
+  const version=cacheVersion||Date.now();
   playerErrorClear();
-  v.src=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}`);
-  $("playerDownload").href=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}?download=1`);
+  /* Evita que el navegador reutilice el MP4 anterior tras un re-render. */
+  v.src=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}`)+"&v="+encodeURIComponent(version);
+  $("playerDownload").href=mediaUrl(`/media/video/${encodeURIComponent(clip.id)}?download=1`)+"&v="+encodeURIComponent(version);
   $("playerFolder").onclick=()=>openThing({kind:"clip",clip_id:clip.id});
   $("playerModal").hidden=false;
   v.play().catch(()=>{});
@@ -2927,11 +3026,15 @@ document.querySelectorAll("[data-close]").forEach(btn=>btn.addEventListener("cli
   if(id==="playerModal"){ const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load(); }
 }));
 document.querySelectorAll(".modal").forEach(m=>m.addEventListener("click",e=>{
-  if(e.target===m){ m.hidden=true; if(m.id==="playerModal"){ const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load(); } }
+  if(e.target===m){
+    if(m.dataset.textEditor==="modal") closeTextEditor(); else m.hidden=true;
+    if(m.id==="playerModal"){ const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load(); }
+  }
 }));
 document.addEventListener("keydown",e=>{
   if(e.key==="Escape"){
     ["playerModal","publishModal","coverModal","editModal"].forEach(id=>$(id).hidden=true);
+    closeTextEditor();
     const v=$("playerVideo"); v.pause(); v.removeAttribute("src"); v.load();
   }
 });
@@ -3041,6 +3144,7 @@ function feedCardHTML(clip){
         <div class="clipActions">
           <button class="btn small" data-act="play">Reproducir</button>
           <button class="btn small" data-act="edit">Editar</button>
+          <button class="btn small" data-act="text">Editar texto</button>
           <button class="btn small" data-act="cover">Portada</button>
           <button class="btn small" data-act="publish">Publicar</button>
           <button class="btn small" data-act="folder">Carpeta</button>
@@ -3097,6 +3201,7 @@ Object.keys(FEED).forEach(scope=>{
     if(!clip) return;
     if(act==="play") openPlayer(clip);
     else if(act==="edit") openEdit(clip);
+    else if(act==="text") openTextEditor(clip);
     else if(act==="cover") openCover(clip);
     else if(act==="publish") openPublish(clip);
     else if(act==="folder") await openThing({kind:"clip", clip_id:id});
@@ -3167,6 +3272,452 @@ $("btnEditDo").addEventListener("click", async ()=>{
     toast("Texto y hashtags del clip actualizados","ok");
   }catch(e){ toast(e.message,"err"); }
   finally{ btn.disabled=false; btn.textContent="Guardar cambios"; }
+});
+
+/* ---------------- Editor de clips basado en texto (Prompt 2) ---------------- */
+/* GET/PUT transcript, POST reset y POST rerender pasan por api(): agrega X-Token. */
+const TEXT_EDITOR_EMPTY_ERROR="No puedes eliminar todas las palabras del clip";
+const TEXT_EDITOR_STYLES=["hormozi","neon","minimal","pop","karaoke","box"];
+const textEl=(name)=>document.querySelector(`[data-text-editor="${name}"]`);
+const textBtn=(name)=>document.querySelector(`[data-text-action="${name}"]`);
+
+function fmtTextSeconds(value){
+  const n=Number(value);
+  const safe=Number.isFinite(n)?Math.max(0,n):0;
+  return `${Math.round(safe*100)/100}s`;
+}
+function fmtWordTimestamp(value){
+  const n=Number(value);
+  return `${Number.isFinite(n)?Math.max(0,n).toFixed(2):"0.00"}s`;
+}
+function textEditorLoading(){
+  return S.textEditor.loading===true;
+}
+function textEditorOperationBusy(){
+  const s=S.textEditor;
+  /* Solo PUT/reset/rerender bloquean cambiar de clip; un GET es descartable. */
+  return !!(s.saving||s.resetting||s.jobStatus==="running");
+}
+function textEditorBusy(){
+  /* Para botones y chips, en cambio, la carga tambien debe bloquear acciones. */
+  return textEditorLoading()||textEditorOperationBusy();
+}
+function setTextEditorMessage(message, kind=""){
+  const el=textEl("message");
+  el.textContent=String(message||"");
+  el.className="textEditorMessage"+(kind?" "+kind:"");
+}
+function clearTextWordClicks(){
+  const timers=S.textEditor.clickTimers;
+  timers.forEach(timer=>clearTimeout(timer));
+  timers.clear();
+}
+function flushTextWordClicks(){
+  const s=S.textEditor;
+  const pending=[...s.clickTimers.keys()];
+  clearTextWordClicks();
+  pending.forEach(index=>toggleTextWord(index));
+}
+function textEditorAllDeleted(){
+  const words=S.textEditor.words;
+  return words.length>0 && words.every(w=>w.deleted===true);
+}
+function updateTextEditorControls(){
+  const s=S.textEditor;
+  const busy=textEditorBusy();
+  const allDeleted=textEditorAllDeleted();
+  const hasWords=s.words.length>0;
+  const canRerender=!!(s.data&&s.data.can_rerender===true);
+  textBtn("save").disabled=busy||!s.data||!hasWords||allDeleted||!s.dirty;
+  textBtn("rerender").disabled=busy||!canRerender||!hasWords||allDeleted;
+  textEl("style").disabled=busy||!s.data;
+  textBtn("reset").hidden=!(s.data&&s.data.has_original===true);
+  textBtn("reset").disabled=busy||!(s.data&&s.data.has_original===true);
+  textBtn("stop").hidden=s.jobStatus!=="running";
+  textBtn("stop").disabled=s.jobStatus!=="running";
+  if(allDeleted) setTextEditorMessage(TEXT_EDITOR_EMPTY_ERROR,"err");
+  return allDeleted;
+}
+function renderTextEditorHeader(){
+  const s=S.textEditor, data=s.data||{};
+  const active=s.words.filter(w=>!w.deleted).length;
+  const cut=s.words.length-active;
+  textEl("title").textContent=(s.clip&&(s.clip.title||s.clip.id))||"Editar texto";
+  textEl("edited").hidden=data.edited!==true;
+  if(s.data){
+    textEl("durations").textContent=`Original ${fmtTextSeconds(data.original_duration)} → Estimada ${fmtTextSeconds(data.estimated_duration)}`;
+  }else{
+    textEl("durations").textContent="Original — → Estimada —";
+  }
+  textEl("counts").textContent=`${active} activas · ${cut} cortadas`;
+  const blocked=!!(s.data&&s.data.can_rerender===false);
+  textEl("blocked").hidden=!blocked;
+  textEl("blockedReason").textContent=blocked?String(data.rerender_blocked_reason||"No se puede re-renderizar este clip."):"";
+  updateTextEditorControls();
+}
+function markTextEditorDirty(){
+  const s=S.textEditor;
+  s.dirty=true;
+  textBtn("play").hidden=true;
+  if(!textEditorAllDeleted()) setTextEditorMessage("Cambios sin guardar. La estimación se actualiza al guardar.");
+  updateTextEditorControls();
+}
+function toggleTextWord(index){
+  const s=S.textEditor;
+  if(textEditorBusy()||!s.words[index]) return;
+  s.words[index].deleted=!s.words[index].deleted;
+  markTextEditorDirty();
+  renderTextEditorWords();
+  renderTextEditorHeader();
+}
+function scheduleTextWordToggle(index){
+  const s=S.textEditor;
+  if(textEditorBusy()) return;
+  const previous=s.clickTimers.get(index);
+  if(previous) clearTimeout(previous);
+  const timer=setTimeout(()=>{
+    s.clickTimers.delete(index);
+    toggleTextWord(index);
+  },230);
+  s.clickTimers.set(index,timer);
+}
+function cancelTextWordToggle(index){
+  const timers=S.textEditor.clickTimers;
+  const timer=timers.get(index);
+  if(timer) clearTimeout(timer);
+  timers.delete(index);
+}
+function beginTextWordEdit(index){
+  const s=S.textEditor;
+  const word=s.words[index];
+  if(textEditorBusy()||!word) return;
+  cancelTextWordToggle(index);
+  const chip=textEl("words").querySelector(`[data-word-index="${index}"]`);
+  if(!chip) return;
+  const input=document.createElement("input");
+  input.type="text";
+  input.className="textWordInput";
+  input.value=String(word.word||"");
+  input.setAttribute("aria-label","Corregir palabra");
+  input.style.width=`${Math.max(90,Math.min(280,input.value.length*9+34))}px`;
+  input.title=`${fmtWordTimestamp(word.start)} – ${fmtWordTimestamp(word.end)}`;
+  chip.replaceWith(input);
+  let finished=false;
+  const finish=(apply)=>{
+    if(finished) return;
+    finished=true;
+    const corrected=input.value.trim();
+    const changed=apply&&corrected&&corrected!==String(word.word||"");
+    if(changed){
+      word.word=corrected;
+      word.corrected=true;
+      s.dirty=true;
+      textBtn("play").hidden=true;
+    }
+    renderTextEditorWords();
+    renderTextEditorHeader();
+    if(changed) setTextEditorMessage("Cambios sin guardar. La estimación se actualiza al guardar.");
+    updateTextEditorControls();
+  };
+  input.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){
+      e.preventDefault(); e.stopPropagation(); finish(true);
+    }else if(e.key==="Escape"){
+      e.preventDefault(); e.stopPropagation(); finish(false);
+    }
+  });
+  input.addEventListener("blur",()=>finish(true));
+  input.focus();
+  input.select();
+}
+function renderTextEditorWords(){
+  const s=S.textEditor;
+  const box=textEl("words");
+  box.textContent="";
+  if(!s.words.length){
+    const empty=document.createElement("span");
+    empty.className="muted";
+    empty.textContent=textEditorLoading()
+      ?"Cargando transcripción..."
+      :String(s.data?.rerender_blocked_reason||"Este clip no tiene transcripción palabra por palabra");
+    box.appendChild(empty);
+    return;
+  }
+  s.words.forEach((word,index)=>{
+    const chip=document.createElement("button");
+    chip.type="button";
+    chip.className="textWord"+(word.deleted?" deleted":"");
+    chip.dataset.wordIndex=String(index);
+    chip.textContent=String(word.word||"");
+    chip.title=`${fmtWordTimestamp(word.start)} – ${fmtWordTimestamp(word.end)}`;
+    chip.setAttribute("aria-pressed",word.deleted?"true":"false");
+    chip.addEventListener("click",()=>scheduleTextWordToggle(index));
+    chip.addEventListener("dblclick",e=>{
+      e.preventDefault();
+      cancelTextWordToggle(index);
+      beginTextWordEdit(index);
+    });
+    box.appendChild(chip);
+  });
+}
+function applyTextTranscript(data){
+  const s=S.textEditor;
+  clearTextWordClicks();
+  s.data=data||{};
+  s.words=Array.isArray(s.data.words)?s.data.words.map(w=>Object.assign({},w,{deleted:w.deleted===true})):[];
+  s.dirty=false;
+  const style=TEXT_EDITOR_STYLES.includes(s.data.subtitle_style)?s.data.subtitle_style:"pop";
+  textEl("style").value=style;
+  renderTextEditorHeader();
+  renderTextEditorWords();
+  updateTextEditorControls();
+}
+async function openTextEditor(clip){
+  if(!clip) return;
+  const s=S.textEditor;
+  if(s.clip&&textEditorOperationBusy()){
+    if(s.clip.id===clip.id){ textEl("modal").hidden=false; return; }
+    toast("Esperá a que termine la operación actual antes de editar otro clip","err");
+    return;
+  }
+  const seq=++s.loadSeq;
+  if(s.jobTimer){ clearTimeout(s.jobTimer); s.jobTimer=null; }
+  clearTextWordClicks();
+  s.clip=clip;
+  s.data=null;
+  s.words=[];
+  s.loading=true;
+  s.saving=false;
+  s.resetting=false;
+  s.dirty=false;
+  s.jobId=null;
+  s.jobStatus="";
+  s.cacheBust=0;
+  textEl("modal").hidden=false;
+  /* Estado seguro incluso si algun render posterior falla antes del GET. */
+  textBtn("save").disabled=true;
+  textBtn("rerender").disabled=true;
+  try{
+    textEl("title").textContent=clip.title||clip.id||"Editar texto";
+    textEl("edited").hidden=true;
+    textEl("progress").hidden=true;
+    textBtn("play").hidden=true;
+    textEl("log").textContent="";
+    textEl("words").textContent="Cargando transcripción...";
+    setTextEditorMessage("Cargando transcripción...");
+    renderTextEditorHeader();
+    renderTextEditorWords();
+    const data=await api(`/api/clips/${encodeURIComponent(clip.id)}/transcript`);
+    if(seq!==s.loadSeq) return;  // cierre o apertura mas reciente: respuesta vieja
+    applyTextTranscript(data);
+    setTextEditorMessage("");
+  }catch(e){
+    if(seq!==s.loadSeq) return;
+    const message=String(e?.message||"No se pudo cargar la transcripción.");
+    s.data={
+      words:[],has_original:false,edited:false,can_rerender:false,
+      rerender_blocked_reason:message,original_duration:0,estimated_duration:0,subtitle_style:"pop"
+    };
+    s.words=[];
+    s.dirty=false;
+    /* Fallback DOM directo: no vuelve a depender del render que pudo fallar. */
+    textEl("title").textContent=clip.title||clip.id||"Editar texto";
+    textEl("edited").hidden=true;
+    textEl("durations").textContent="Original — → Estimada —";
+    textEl("counts").textContent="0 activas · 0 cortadas";
+    textEl("blocked").hidden=false;
+    textEl("blockedReason").textContent=message;
+    textEl("words").textContent=message;
+    setTextEditorMessage(message,"err");
+  }finally{
+    if(seq===s.loadSeq){
+      s.loading=false;
+      try{ renderTextEditorHeader(); }catch(e){ /* el fallback ya dejo estado visible */ }
+      try{ renderTextEditorWords(); }catch(e){
+        if(!s.words.length){
+          textEl("words").textContent=String(s.data?.rerender_blocked_reason||"Este clip no tiene transcripción palabra por palabra");
+        }
+      }
+      try{ updateTextEditorControls(); }catch(e){
+        textBtn("save").disabled=true;
+        textBtn("rerender").disabled=true;
+      }
+    }
+  }
+}
+
+function closeTextEditor(){
+  const s=S.textEditor;
+  /* Invalida cualquier GET pendiente; no cancela PUT/reset/rerender reales. */
+  s.loadSeq++;
+  s.loading=false;
+  clearTextWordClicks();
+  textEl("modal").hidden=true;
+}
+
+textBtn("close").addEventListener("click",closeTextEditor);
+textBtn("save").addEventListener("click",async()=>{
+  const s=S.textEditor;
+  flushTextWordClicks();
+  if(!s.data||textEditorBusy()||updateTextEditorControls()) return;
+  s.saving=true;
+  setTextEditorMessage("Guardando texto...");
+  updateTextEditorControls();
+  try{
+    const data=await api(`/api/clips/${encodeURIComponent(s.clip.id)}/transcript`,{
+      method:"PUT",body:JSON.stringify({words:s.words})
+    });
+    applyTextTranscript(data);
+    setTextEditorMessage("Texto guardado. Duración estimada actualizada.","ok");
+  }catch(e){
+    setTextEditorMessage(e.message,"err");
+  }finally{
+    s.saving=false;
+    updateTextEditorControls();
+  }
+});
+textBtn("reset").addEventListener("click",async()=>{
+  const s=S.textEditor;
+  if(!s.data||s.data.has_original!==true||textEditorBusy()) return;
+  clearTextWordClicks();
+  if(!confirm("¿Restaurar la transcripción original? El video se actualizará al volver a re-renderizar.")) return;
+  s.resetting=true;
+  setTextEditorMessage("Restaurando transcripción original...");
+  updateTextEditorControls();
+  try{
+    const data=await api(`/api/clips/${encodeURIComponent(s.clip.id)}/transcript/reset`,{method:"POST",body:"{}"});
+    applyTextTranscript(data);
+    textBtn("play").hidden=true;
+    setTextEditorMessage("Transcripción original restaurada. Aplicá y re-renderizá para actualizar el video.","ok");
+  }catch(e){
+    setTextEditorMessage(e.message,"err");
+  }finally{
+    s.resetting=false;
+    updateTextEditorControls();
+  }
+});
+textEl("style").addEventListener("change",()=>{
+  textBtn("play").hidden=true;
+  if(!textEditorBusy()) setTextEditorMessage("El estilo elegido se aplicará al re-renderizar.");
+});
+
+function renderTextEditorJobLog(lines){
+  const el=textEl("log");
+  const nearBottom=el.scrollTop+el.clientHeight>=el.scrollHeight-50;
+  el.textContent="";
+  (Array.isArray(lines)?lines:[]).forEach(line=>{
+    const row=document.createElement("div");
+    const text=String(line??"");
+    if(/^\[ok\]|^\[!!\]|listo|terminado/i.test(text)) row.className="ok";
+    else if(/^\[x\]|error|fallo/i.test(text)) row.className="err";
+    else if(/^\[\.\.\]|^\[cola\]/i.test(text)) row.className="info";
+    row.textContent=text;
+    el.appendChild(row);
+  });
+  if(nearBottom) el.scrollTop=el.scrollHeight;
+}
+async function pollTextEditorJob(id){
+  const s=S.textEditor;
+  if(s.jobId!==id) return;
+  if(s.jobTimer){ clearTimeout(s.jobTimer); s.jobTimer=null; }
+  try{
+    const job=await api(`/api/jobs/${encodeURIComponent(id)}`);
+    if(s.jobId!==id) return;
+    s.jobStatus=job.status;
+    textEl("progress").hidden=false;
+    textEl("jobMeta").textContent=`${job.label||"Re-render"} · ${Math.round(Number(job.elapsed)||0)}s`;
+    renderTextEditorJobLog(job.logs);
+    updateTextEditorControls();
+    if(job.status==="running"){
+      s.jobTimer=setTimeout(()=>pollTextEditorJob(id),900);
+      return;
+    }
+    s.jobId=null;
+    if(job.status==="done"){
+      s.saving=true;
+      updateTextEditorControls();
+      await refreshClips();
+      const fresh=S.clips.find(c=>c.id===s.clip.id)||(job.clips||[]).find(c=>c.id===s.clip.id);
+      if(fresh) s.clip=Object.assign({},s.clip,fresh);
+      try{
+        const data=await api(`/api/clips/${encodeURIComponent(s.clip.id)}/transcript`);
+        applyTextTranscript(data);
+      }catch(e){
+        if(s.data){ s.data.edited=true; s.data.subtitle_style=textEl("style").value; }
+        renderTextEditorHeader();
+      }
+      s.cacheBust=Date.now();
+      textBtn("play").hidden=false;
+      setTextEditorMessage("Clip re-renderizado","ok");
+      toast("Clip re-renderizado","ok");
+    }else if(job.status==="stopped"){
+      setTextEditorMessage("Re-render detenido.","err");
+    }else{
+      setTextEditorMessage(job.error||"El re-render falló.","err");
+    }
+    s.saving=false;
+    updateTextEditorControls();
+  }catch(e){
+    if(s.jobId===id&&s.jobStatus==="running"){
+      setTextEditorMessage(e.message,"err");
+      s.jobTimer=setTimeout(()=>pollTextEditorJob(id),1400);
+    }else{
+      s.saving=false;
+      setTextEditorMessage(e.message,"err");
+      updateTextEditorControls();
+    }
+  }
+}
+
+textBtn("rerender").addEventListener("click",async()=>{
+  const s=S.textEditor;
+  flushTextWordClicks();
+  if(!s.data||textEditorBusy()||updateTextEditorControls()) return;
+  s.saving=true;
+  textBtn("play").hidden=true;
+  setTextEditorMessage("Guardando cambios y encolando re-render...");
+  updateTextEditorControls();
+  try{
+    const result=await api(`/api/clips/${encodeURIComponent(s.clip.id)}/rerender`,{
+      method:"POST",body:JSON.stringify({words:s.words,subtitle_style:textEl("style").value})
+    });
+    s.jobId=result.job_id;
+    s.jobStatus="running";
+    s.dirty=false;
+    textEl("progress").hidden=false;
+    textEl("log").textContent="";
+    textEl("jobMeta").textContent="Re-render en cola...";
+    setTextEditorMessage("Re-render encolado. Seguí el progreso acá.");
+    pollTextEditorJob(result.job_id);
+  }catch(e){
+    /* 400/409: se muestra literalmente el motivo en español del backend. */
+    setTextEditorMessage(e.message,"err");
+  }finally{
+    s.saving=false;
+    updateTextEditorControls();
+  }
+});
+textBtn("stop").addEventListener("click",async()=>{
+  const s=S.textEditor;
+  if(!s.jobId) return;
+  const id=s.jobId;
+  textBtn("stop").disabled=true;
+  try{
+    await api(`/api/jobs/${encodeURIComponent(id)}/stop`,{method:"POST",body:"{}"});
+    setTextEditorMessage("Deteniendo re-render...");
+  }catch(e){
+    setTextEditorMessage(e.message,"err");
+  }finally{
+    textBtn("stop").disabled=false;
+    updateTextEditorControls();
+  }
+});
+textBtn("play").addEventListener("click",()=>{
+  const s=S.textEditor;
+  if(!s.clip) return;
+  const clip=S.clips.find(c=>c.id===s.clip.id)||s.clip;
+  closeTextEditor();
+  openPlayer(clip,s.cacheBust||Date.now());
 });
 
 /* ---------------- Reconexión al recargar la página ---------------- */
