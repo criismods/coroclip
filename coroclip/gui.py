@@ -24,8 +24,17 @@ from types import SimpleNamespace
 
 from . import __version__, cover as cover_module, llm, narrator, subtitles
 from .analyze import editorial_presets as resolve_presets
-from .clips import delete_clip, list_clips, load_clip, update_clip_metadata
+from .clips import (
+    delete_clip,
+    get_clip_transcript,
+    list_clips,
+    load_clip,
+    reset_clip_transcript,
+    save_clip_transcript,
+    update_clip_metadata,
+)
 from .config import LLM_KEY, llm_overrides_path, load_config, save_llm_overrides, save_render_overrides, update_env_key
+from .editor import rerender_clip
 from .live import extract_live_frame_jpeg, latest_live_segment, watch
 from .media import find_tool, trim_local_range
 from .pipeline import process_summary, process_video
@@ -69,6 +78,7 @@ class Job:
         self.id = job_id or f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
         self.kind = kind
         self.label = label
+        self.clip_id = ""
         self.status = "running"
         self.error = ""
         self.clips = []
@@ -189,7 +199,7 @@ class Hub:
         # Los workers arrancan despues de registrar los handlers para que las
         # tareas recuperadas de otra sesion no fallen por falta de ejecutor.
         self.queue = TaskQueue(Path(cfg.data) / "state.db", start_workers=False)
-        for kind in ("render", "transcribe", "summary"):
+        for kind in ("render", "transcribe", "summary", "rerender"):
             self.queue.register(kind, self._task_handler)
         self.queue.register("publish", self._publish_task)
         self.queue.start_workers()
@@ -270,7 +280,8 @@ class Hub:
     @staticmethod
     def _job_label(kind: str, source: str) -> str:
         labels = {"file": "Video local", "url": "Link", "live": "Directo",
-                  "setup": "Instalando ffmpeg", "summary": "Resumen narrado"}
+                  "setup": "Instalando ffmpeg", "summary": "Resumen narrado",
+                  "rerender": "Re-render por texto"}
         label = labels.get(kind, kind)
         if source:
             label += f": {Path(source).name if kind == 'file' else source[:70]}"
@@ -335,7 +346,12 @@ class Hub:
             running = [j for j in self.jobs.values() if j.status == "running"]
             if kind == "live" and any(j.kind == "live" for j in running):
                 raise RuntimeError("Ya hay un directo en curso. Espera a que termine o detenlo.")
+            clip_id = str(payload.get("clip_id") or "").strip()
+            if kind == "rerender" and any(
+                    j.kind == "rerender" and j.clip_id == clip_id for j in running):
+                raise RuntimeError("Ya hay un re-render en curso para este clip.")
             job = Job(kind, self._job_label(kind, source), data_dir=Path(self.cfg.data))
+            job.clip_id = clip_id
             if range_start is not None or range_end is not None:
                 job.range = (range_start, range_end)
             self.jobs[job.id] = job
@@ -350,7 +366,10 @@ class Hub:
         else:
             # Archivo/link/resumen/setup: trabajo pesado serializado por la cola.
             # Puede coexistir con un directo; entre pesados, el candado decide.
-            queue_kind = "summary" if kind == "summary" else "render"
+            queue_kind = (
+                "summary" if kind == "summary"
+                else "rerender" if kind == "rerender" else "render"
+            )
             job.task_id = self.queue.submit(
                 queue_kind, {"job_id": job.id, "payload": payload}, priority=PRIORITY_MANUAL,
             )
@@ -411,6 +430,7 @@ class Hub:
             # Sin task_id el boton Detener no podia cancelar la tarea de cola:
             # el trabajo recuperado quedaba "running" para siempre en la base.
             job.task_id = ctx.id
+            job.clip_id = str(inner.get("clip_id") or "").strip()
             if kind in ("url", "file"):
                 try:
                     r_start, r_end = normalize_range(inner.get("range_start"), inner.get("range_end"))
@@ -593,6 +613,18 @@ class Hub:
                     on_clip=on_clip,
                     log=job.log,
                 )
+            elif kind == "rerender":
+                clip_id = str(payload.get("clip_id") or job.clip_id or "").strip()
+                if not clip_id:
+                    raise ValueError("Falta el clip para re-renderizar.")
+                updated = rerender_clip(
+                    clip_id, cfg,
+                    subtitle_style=payload.get("subtitle_style") or None,
+                    stop_event=job.stop_event,
+                    log=job.log,
+                )
+                clips = [updated]
+                job.add_clip(_clip_summary(updated))
             elif kind == "live":
                 url = str(payload.get("source") or "").strip()
                 if not url:
@@ -1407,7 +1439,9 @@ def make_handler(hub: Hub, index_html: str):
                 if path == "/favicon.ico":
                     self._bytes(204, b"", "image/x-icon")
                     return
-                if path in ("/api/info", "/api/clips", "/api/jobs", "/api/queue") or path.startswith("/api/jobs/"):
+                transcript_route = re.fullmatch(r"/api/clips/([^/]+)/transcript", path)
+                if (path in ("/api/info", "/api/clips", "/api/jobs", "/api/queue")
+                        or path.startswith("/api/jobs/") or transcript_route):
                     if not self._check_token():
                         return
                 if path == "/api/info":
@@ -1415,6 +1449,16 @@ def make_handler(hub: Hub, index_html: str):
                     return
                 if path == "/api/clips":
                     self._json(200, {"clips": list_clips(hub.cfg)})
+                    return
+                if transcript_route:
+                    try:
+                        result = get_clip_transcript(transcript_route.group(1), hub.cfg)
+                    except LookupError as exc:
+                        self._json(404, {"error": str(exc)})
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                    else:
+                        self._json(200, result)
                     return
                 if path == "/api/jobs":
                     jobs = sorted(hub.jobs.values(), key=lambda j: j.started, reverse=True)
@@ -1475,6 +1519,40 @@ def make_handler(hub: Hub, index_html: str):
                 _log_internal(hub, f"GET {self.path} -> {exc}\n{traceback.format_exc()[-2000:]}")
                 self._json(500, {"error": "Error interno"})
 
+        # -- PUT ---------------------------------------------------------
+        def do_PUT(self):
+            if not self._check_host():
+                return
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            self._body = b""
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 8 * 1024 * 1024:
+                self.close_connection = True
+                self._json(413, {"error": "Cuerpo de la peticion demasiado grande"})
+                return
+            if length:
+                self._body = self.rfile.read(length)
+            if not self._check_token():
+                return
+            route = re.fullmatch(r"/api/clips/([^/]+)/transcript", path)
+            if not route:
+                self._json(404, {"error": "Ruta no encontrada"})
+                return
+            try:
+                payload = self._read_json()
+                if not isinstance(payload, dict) or "words" not in payload:
+                    raise ValueError("Falta la lista 'words'.")
+                result = save_clip_transcript(route.group(1), payload["words"], hub.cfg)
+                self._json(200, result)
+            except LookupError as exc:
+                self._json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                _log_internal(hub, f"PUT {self.path} -> {exc}\n{traceback.format_exc()[-2000:]}")
+                self._json(500, {"error": "Error interno"})
+
         # -- POST --------------------------------------------------------
         def do_POST(self):
             if not self._check_host():
@@ -1527,6 +1605,52 @@ def make_handler(hub: Hub, index_html: str):
                     return
                 if path == "/api/publish":
                     self._json(200, self._publish(self._read_json()))
+                    return
+                reset_route = re.fullmatch(r"/api/clips/([^/]+)/transcript/reset", path)
+                if reset_route:
+                    try:
+                        result = reset_clip_transcript(reset_route.group(1), hub.cfg)
+                    except LookupError as exc:
+                        self._json(404, {"error": str(exc)})
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                    else:
+                        self._json(200, result)
+                    return
+                rerender_route = re.fullmatch(r"/api/clips/([^/]+)/rerender", path)
+                if rerender_route:
+                    try:
+                        payload = self._read_json()
+                        if not isinstance(payload, dict):
+                            raise ValueError("El cuerpo debe ser un objeto JSON.")
+                        style = payload.get("subtitle_style")
+                        if style is not None:
+                            style = str(style).strip().lower()
+                            if style not in subtitles.SUBTITLE_STYLES:
+                                raise ValueError(f"Estilo de subtitulo desconocido: {style}")
+                        if "words" in payload:
+                            save_clip_transcript(rerender_route.group(1), payload["words"], hub.cfg)
+                        current = get_clip_transcript(rerender_route.group(1), hub.cfg)
+                        if not current["can_rerender"]:
+                            self._json(409, {
+                                "ok": False,
+                                "error": current["rerender_blocked_reason"],
+                            })
+                            return
+                        job = hub.start({
+                            "kind": "rerender",
+                            "clip_id": current["clip_id"],
+                            "subtitle_style": style,
+                        })
+                    except LookupError as exc:
+                        self._json(404, {"error": str(exc)})
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                    except RuntimeError as exc:
+                        # Tambien cubre el chequeo atomico de duplicados en Hub.
+                        self._json(409, {"ok": False, "error": str(exc)})
+                    else:
+                        self._json(202, {"ok": True, "job_id": job.id})
                     return
                 if path == "/api/clips/update":
                     self._json(200, self._update_clip(self._read_json()))

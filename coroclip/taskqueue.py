@@ -23,7 +23,7 @@ from typing import Callable
 from .util import ensure_dir
 
 # Tipos de tarea y prioridad por defecto (mayor = antes).
-HEAVY_KINDS = ("render", "transcribe", "summary")
+HEAVY_KINDS = ("render", "transcribe", "summary", "rerender")
 LIGHT_KINDS = ("publish",)
 KINDS = HEAVY_KINDS + LIGHT_KINDS
 STATUSES = ("queued", "running", "done", "failed", "cancelled")

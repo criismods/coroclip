@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 
 from .media import ffmpeg, probe
-from .util import clamp, ensure_dir, filter_path, run
+from .util import _kill_tree, clamp, ensure_dir, filter_path, run
 
 YUNET_URL = (
     "https://github.com/opencv/opencv_zoo/raw/main/models/"
@@ -315,7 +315,12 @@ def _atempo_chain(speed: float) -> str:
 
 
 def _normalize_segments(segments, start: float, end: float) -> list:
-    """Sub-rangos validos dentro del clip. Si hay uno solo, no se condensa."""
+    """Sub-rangos validos; un unico recorte parcial tambien exige concat.
+
+    El editor por texto puede dejar una sola isla util dentro del clip. Si se
+    ignorara por tener len()==1, el render comun volveria a incluir todo el
+    rango original y las palabras borradas reaparecerian.
+    """
     result = []
     for pair in segments or []:
         try:
@@ -327,11 +332,16 @@ def _normalize_segments(segments, start: float, end: float) -> list:
         if seg_end - seg_start >= 0.25:
             result.append((seg_start, seg_end))
     result.sort()
-    return result if len(result) > 1 else []
+    if len(result) == 1:
+        only = result[0]
+        if (abs(only[0] - float(start)) < 0.001
+                and abs(only[1] - float(end)) < 0.001):
+            return []
+    return result
 
 
 def _render_condensed(source: Path, segments, out_path: Path, cfg, info, *,
-                      ass_path, hook_text: str, layout: str, log) -> Path:
+                      ass_path, hook_text: str, layout: str, log, stop_event=None) -> Path:
     """Une sub-segmentos con trim/atrim + concat (jump-cuts)."""
     width = int(cfg.render["width"])
     height = int(cfg.render["height"])
@@ -409,7 +419,7 @@ def _render_condensed(source: Path, segments, out_path: Path, cfg, info, *,
         str(out_path),
     ]
     log(f"[..] renderizando {Path(out_path).name} (condensado en {len(segments)} partes)")
-    proc = run(cmd, timeout=7200)
+    proc = run(cmd, timeout=7200, stop_event=stop_event)
     if proc.returncode != 0 or not Path(out_path).exists():
         raise RuntimeError(f"ffmpeg fallo al renderizar el clip condensado:\n{(proc.stderr or '')[-2500:]}")
     return out_path
@@ -531,9 +541,12 @@ def render_clip(
     ass_path: Path | None = None,
     hook_text: str = "",
     segments: list | None = None,
+    stop_event=None,
     log=print,
 ) -> Path:
     info = probe(source, cfg)
+    if stop_event is not None and stop_event.is_set():
+        raise RuntimeError("Trabajo detenido por el usuario.")
     width = int(cfg.render["width"])
     height = int(cfg.render["height"])
     fps = float(cfg.render["fps"])
@@ -552,13 +565,14 @@ def render_clip(
         return _render_condensed(
             source, condensed, out_path, cfg, info,
             ass_path=ass_path, hook_text=hook_text, layout=layout, log=log,
+            stop_event=stop_event,
         )
 
     if layout == "face":
         try:
             return _render_face(
                 source, start, end, out_path, cfg, info,
-                ass_path=ass_path, hook_text=hook_text, log=log,
+                ass_path=ass_path, hook_text=hook_text, log=log, stop_event=stop_event,
             )
         except Exception as exc:  # noqa: BLE001
             log(f"[aviso] no pude seguir la cara ({exc}); recorto centrado.")
@@ -601,7 +615,7 @@ def render_clip(
         str(out_path),
     ]
     log(f"[..] renderizando {Path(out_path).name} ({duration:.1f}s)")
-    proc = run(cmd, timeout=7200)
+    proc = run(cmd, timeout=7200, stop_event=stop_event)
     if proc.returncode != 0 or not Path(out_path).exists():
         raise RuntimeError(f"ffmpeg fallo al renderizar:\n{(proc.stderr or '')[-2500:]}")
     return out_path
@@ -730,7 +744,7 @@ def _crop_resize(cv2, frame, cx: float, cy: float, width: int, height: int):
     return cv2.resize(cropped, (width, height), interpolation=cv2.INTER_LINEAR)
 
 
-def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text, log):
+def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text, log, stop_event=None):
     import cv2
 
     width = int(cfg.render["width"])
@@ -798,6 +812,8 @@ def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text
 
     try:
         while written < total:
+            if stop_event is not None and stop_event.is_set():
+                raise RuntimeError("Trabajo detenido por el usuario.")
             ok, frame = cap.read()
             if not ok:
                 break
@@ -818,6 +834,8 @@ def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text
                 break
 
         while written < total and last_frame is not None:
+            if stop_event is not None and stop_event.is_set():
+                raise RuntimeError("Trabajo detenido por el usuario.")
             image = _crop_resize(cv2, last_frame, path_x[written], path_y[written], width, height)
             proc.stdin.write(image.tobytes())
             written += 1
@@ -827,6 +845,8 @@ def _render_face(source, start, end, out_path, cfg, info, *, ass_path, hook_text
             proc.stdin.close()
         except Exception:  # noqa: BLE001
             pass
+        if stop_event is not None and stop_event.is_set() and proc.poll() is None:
+            _kill_tree(proc)
         code = proc.wait()
         error_file.close()
 

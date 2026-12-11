@@ -107,9 +107,14 @@ def normalize_metadata(data: dict | None) -> dict:
 
     # Claves opcionales de la Fase 2: se conservan si existen, sin inventarlas.
     for key in ("id", "duration", "render_duration", "reason", "source_language",
-                "output_language", "segments"):
+                "output_language", "segments", "original_segments", "original_duration",
+                "edited", "subtitle_style"):
         if key in data:
             result[key] = data[key]
+    if isinstance(data.get("transcript"), str):
+        result["transcript"] = data["transcript"]
+    if isinstance(data.get("original_words"), list):
+        result["original_words"] = data["original_words"]
     # Fase 6: palabras con timestamps y desglose viral. Los clips viejos no
     # los traen y siguen cargando igual (no se inventan valores).
     if isinstance(data.get("words"), list):

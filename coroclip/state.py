@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS publications (
 MIGRATIONS = {
     "summary": "TEXT DEFAULT ''",
     "hashtags": "TEXT DEFAULT '[]'",
+    # Editor por texto: metadatos livianos para mantener la base sincronizada
+    # con metadata.json sin guardar alli la lista completa de palabras.
+    "duration": "REAL DEFAULT 0",
+    "transcript": "TEXT DEFAULT ''",
+    "edited": "INTEGER NOT NULL DEFAULT 0",
+    "subtitle_style": "TEXT DEFAULT ''",
 }
 
 
@@ -138,7 +144,8 @@ class State:
         self.conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
         self.conn.commit()
 
-    def update_clip(self, clip_id, *, title=None, caption=None, summary=None, hashtags=None):
+    def update_clip(self, clip_id, *, title=None, caption=None, summary=None, hashtags=None,
+                    duration=None, transcript=None, edited=None, subtitle_style=None):
         """Actualiza solo las columnas recibidas; el resto queda igual."""
         fields, values = [], []
         if title is not None:
@@ -153,6 +160,18 @@ class State:
         if hashtags is not None:
             fields.append("hashtags = ?")
             values.append(json.dumps(list(hashtags), ensure_ascii=False))
+        if duration is not None:
+            fields.append("duration = ?")
+            values.append(max(0.0, float(duration)))
+        if transcript is not None:
+            fields.append("transcript = ?")
+            values.append(str(transcript))
+        if edited is not None:
+            fields.append("edited = ?")
+            values.append(1 if edited else 0)
+        if subtitle_style is not None:
+            fields.append("subtitle_style = ?")
+            values.append(str(subtitle_style))
         if not fields:
             return
         values.append(str(clip_id))
