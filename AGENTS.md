@@ -96,3 +96,6 @@ python -m compileall coroclip   # chequeo de sintaxis
   (también gratis, cero retención). OpenCode no soporta rotación automática de modelos en agentes.
 - El subagente no escribe en disco; si aplica la convención de `resumenes/`, el agente principal
   guarda el texto devuelto en `resumenes/AAAA-MM-DD_tema.md` sin reescribirlo.
+
+## Uso de Context7
+- Consulta Context7 solo para librerías externas (`yt-dlp`, `faster-whisper`, Cloudflare Workers AI). No lo uses para HTML/CSS/JS puro ni Python stdlib.
