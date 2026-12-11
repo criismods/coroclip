@@ -84,3 +84,15 @@ python -m compileall coroclip   # chequeo de sintaxis
   fallback). Se respeta siempre el `api_key_env` de `config.toml` / `data/llm_config.json`, y la GUI
   escribe la clave en `.env` con ese mismo nombre. `config.toml`, `.env`, `data/` y `output/` no se
   tocaron en el renombre.
+
+## Subagente de resúmenes
+
+- Cuando el usuario pida un resumen del estado, cierre de tarea o reporte de avance, delega la
+  tarea al subagente `resumidor` (`.opencode/agents/resumidor.md`) en lugar de redactarlo tú mismo,
+  y devuelve su respuesta. El subagente no modifica código fuente (solo lee y puede ejecutar
+  `python -m compileall` para verificar sintaxis) y usa el modelo gratuito
+  `opencode/deepseek-v4.1-flash-free`: no modifica archivos ni gasta cuota del modelo principal.
+- Si ese modelo gratuito falla o no está disponible, reintenta con `opencode/hy4-flash-free`
+  (también gratis, cero retención). OpenCode no soporta rotación automática de modelos en agentes.
+- El subagente no escribe en disco; si aplica la convención de `resumenes/`, el agente principal
+  guarda el texto devuelto en `resumenes/AAAA-MM-DD_tema.md` sin reescribirlo.
