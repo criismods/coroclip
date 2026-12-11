@@ -252,6 +252,23 @@
   .monitorCard .panelHead h3{font-size:13.5px}
   .monitorFrame{max-width:520px}
 
+  /* ---------- Tramo a procesar (Desde / Hasta) ---------- */
+  .rangeBox{
+    margin-top:14px;padding:10px 12px;border:1px solid var(--border);border-radius:13px;
+    background:rgba(7,10,17,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .rangeRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .rangeLabel{font-size:12px;font-weight:700;color:#d6e0f5;letter-spacing:.2px;margin-right:2px}
+  .rangeLabel .muted{font-weight:500}
+  .rangeField{display:inline-flex;align-items:center;gap:6px}
+  .rangeField > span{font-size:11.5px;color:#aab6ce;font-weight:600}
+  .rangeField input{width:92px;padding:6px 9px;border-radius:9px;font-size:12.5px;text-align:center}
+  .rangeStatus{margin:7px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+  .rangeStatus.ok{color:#9fe8cd}
+  .rangeStatus.warn{color:var(--warn)}
+  .rangeStatus.err{color:var(--danger);font-weight:600}
+  .rangeNote{margin:7px 0 0;font-size:12px;color:var(--warn);font-weight:600}
+
   /* ---------- Vision IA ---------- */
   .visionWarn{color:var(--warn);font-weight:600}
   #visionChip{white-space:normal;text-align:left;max-width:360px;line-height:1.4}
@@ -605,6 +622,24 @@
               </div>
             </div>
             <p class="hint">YouTube, Twitch, Kick y casi cualquier sitio compatible con yt-dlp. Para un directo en vivo usá la pestaña <b>Directo</b>.</p>
+          </div>
+
+          <!-- Tramo a procesar (opcional): aplica tanto a archivo local como a link -->
+          <div class="rangeBox" id="rangeBox">
+            <div class="rangeRow">
+              <span class="rangeLabel">Tramo a procesar <span class="muted">(opcional)</span></span>
+              <label class="rangeField"><span>Desde</span>
+                <input type="text" id="rangeStart" placeholder="00:00" inputmode="numeric" autocomplete="off">
+              </label>
+              <button class="btn small ghost" id="btnRangeStartNow" hidden>Usar actual</button>
+              <label class="rangeField"><span>Hasta</span>
+                <input type="text" id="rangeEnd" placeholder="Fin" inputmode="numeric" autocomplete="off">
+              </label>
+              <button class="btn small ghost" id="btnRangeEndNow" hidden>Usar actual</button>
+              <button class="btn small ghost" id="btnRangeClear">Limpiar</button>
+            </div>
+            <p class="rangeNote" id="rangeLiveNote" hidden>Recorte por rango no disponible en directos en vivo</p>
+            <p class="rangeStatus" id="rangeStatus" hidden></p>
           </div>
 
           <div class="options">
@@ -1381,7 +1416,7 @@ async function api(path, opts={}){
   headers["X-Token"]=TOKEN;
   const res = await fetch(path, Object.assign({}, opts, {headers}));
   const data = await res.json().catch(()=>({}));
-  if(!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  if(!res.ok){ const err=new Error(data.error || `Error ${res.status}`); err.status=res.status; throw err; }
   return data;
 }
 
@@ -1891,6 +1926,7 @@ document.querySelectorAll(".tabs [data-src]").forEach(btn=>{
     $("src-file").hidden=S.source!=="file";
     $("src-url").hidden=S.source!=="url";
     if(S.source==="url") clearFileVisor(); else clearUrlVisor();
+    clearRangeFields();  // un tramo de la fuente anterior no aplica a la nueva
   });
 });
 
@@ -1898,7 +1934,7 @@ document.querySelectorAll(".tabs [data-src]").forEach(btn=>{
 $("btnPick").addEventListener("click", async ()=>{
   try{
     const r=await api("/api/pick-file",{method:"POST"});
-    if(r.path){ $("filePath").value=r.path; clearFileVisor(); toast("Video seleccionado", "ok"); }
+    if(r.path){ $("filePath").value=r.path; clearFileVisor(); clearRangeFields(); toast("Video seleccionado", "ok"); }
   }catch(e){ toast(e.message,"err"); }
 });
 
@@ -1908,6 +1944,7 @@ const dz=$("dropzone");
 dz.addEventListener("drop",e=>{ if(e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]); });
 
 function uploadFile(file){
+  clearRangeFields();  // archivo nuevo: no arrastrar el tramo del anterior
   showFileVisor(file);
   const bar=$("uploadBar"), fill=bar.querySelector("i");
   bar.classList.add("on"); fill.style.width="0%";
@@ -1954,6 +1991,8 @@ function clearFileVisor(){
   $("fileVisor").hidden=true;
   $("fileVisorError").hidden=true;
   $("fileVisorMeta").textContent="";
+  updateRangeNowButtons();
+  updateRangeStatus();
 }
 function showFileVisor(file){
   if(!file) return;
@@ -1966,6 +2005,7 @@ function showFileVisor(file){
   $("fileVisor").hidden=false;
   v.src=fileVisorBlob;
   setVisorMeta($("fileVisorMeta"),[["Archivo",file.name],["Tamaño",fmtBytes(file.size)]]);
+  updateRangeNowButtons();
 }
 $("fileVisorVideo").addEventListener("loadedmetadata",()=>{
   const v=$("fileVisorVideo");
@@ -1975,17 +2015,20 @@ $("fileVisorVideo").addEventListener("loadedmetadata",()=>{
     ["Resolución",v.videoWidth?`${v.videoWidth} x ${v.videoHeight}`:""],
     ["Duración",isFinite(v.duration)&&v.duration>0?fmtClock(v.duration):""],
   ]);
+  updateRangeNowButtons();
+  updateRangeStatus();
 });
 $("fileVisorVideo").addEventListener("error",()=>{
   if(!fileVisorBlob) return;  // error de limpieza (sin src): se ignora
   $("fileVisorVideo").hidden=true;
   $("fileVisorError").hidden=false;
+  updateRangeNowButtons();
 });
 /* Si el usuario edita la ruta a mano, la vista previa del blob ya no aplica. */
-$("filePath").addEventListener("input",()=>{ if(fileVisorBlob) clearFileVisor(); });
+$("filePath").addEventListener("input",()=>{ if(fileVisorBlob) clearFileVisor(); clearRangeFields(); });
 
 /* ---------------- Visor 1.0: link de video ---------------- */
-let urlPreviewTimer=null, urlPreviewSeq=0, urlVisorData=null, urlVisorMode="thumb";
+let urlPreviewTimer=null, urlPreviewSeq=0, urlVisorData=null, urlVisorMode="thumb", rangeUrlKey="";
 
 function safeHttpUrl(u){
   const t=String(u||"").trim();
@@ -2011,6 +2054,7 @@ function clearUrlVisor(){
   const thumb=$("urlVisorThumb");
   thumb.onerror=null; thumb.hidden=true; thumb.removeAttribute("src");
   $("urlVisorEmpty").hidden=false;
+  applyRangePreview(null);
 }
 async function requestUrlPreview(url){
   const seq=++urlPreviewSeq;
@@ -2052,6 +2096,7 @@ function renderUrlPreview(p){
   $("btnVisorToggle").textContent="Reproducir acá";
   $("urlVisorNote").hidden=canEmbed;
   $("urlVisor").hidden=false;
+  applyRangePreview(p);
 }
 $("btnVisorToggle").addEventListener("click",()=>{
   const p=urlVisorData;
@@ -2081,6 +2126,12 @@ $("btnVisorToggle").addEventListener("click",()=>{
 function scheduleUrlPreview(){
   if(urlPreviewTimer){ clearTimeout(urlPreviewTimer); urlPreviewTimer=null; }
   const url=$("urlPath").value.trim();
+  if(url!==rangeUrlKey){
+    /* Link distinto: el tramo del video anterior no aplica al nuevo. */
+    rangeUrlKey=url;
+    clearRangeFields();
+    applyRangePreview(null);
+  }
   if(!url){ clearUrlVisor(); return; }
   if(!safeHttpUrl(url)){ $("urlPreviewState").textContent=""; $("urlVisor").hidden=true; return; }
   urlPreviewTimer=setTimeout(()=>{ urlPreviewTimer=null; requestUrlPreview(url); },700);
@@ -2093,6 +2144,142 @@ $("btnUrlPreview").addEventListener("click",()=>{
   if(urlPreviewTimer){ clearTimeout(urlPreviewTimer); urlPreviewTimer=null; }
   requestUrlPreview(url);
 });
+
+/* ---------------- Tramo a procesar (Desde / Hasta) ---------------- */
+/* Parser coherente con util.parse_timecode del backend: acepta vacio (null),
+   segundos (90, 90.5), MM:SS y HH:MM:SS; rechaza negativos y minutos/segundos
+   >= 60 en formato ":". Los mensajes de error son los mismos del backend. */
+const RANGE_FORMAT_ERROR="Formato de tiempo inválido: usa segundos, MM:SS o HH:MM:SS";
+const RANGE_NUMBER_RE=/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+function parseRangeTimecode(raw){
+  const text=String(raw ?? "").trim();
+  if(!text) return null;
+  const toNum=(part)=>{
+    const t=part.trim();
+    if(!RANGE_NUMBER_RE.test(t)) throw new Error(RANGE_FORMAT_ERROR);
+    return Number(t);
+  };
+  if(text.includes(":")){
+    const parts=text.split(":");
+    if(parts.length!==2 && parts.length!==3) throw new Error(RANGE_FORMAT_ERROR);
+    const nums=parts.map(toNum);
+    if(nums.some(n=>!Number.isFinite(n))) throw new Error(RANGE_FORMAT_ERROR);
+    if(nums.some(n=>n<0)) throw new Error("El tiempo no puede ser negativo ni infinito");
+    const limited=parts.length===2?nums:nums.slice(1);
+    if(limited.some(n=>n>=60)) throw new Error("Formato de tiempo inválido: minutos y segundos deben ser menores a 60 (usa HH:MM:SS para una hora o más)");
+    return parts.length===2 ? nums[0]*60+nums[1] : nums[0]*3600+nums[1]*60+nums[2];
+  }
+  const seconds=toNum(text);
+  if(!Number.isFinite(seconds)) throw new Error(RANGE_FORMAT_ERROR);
+  if(seconds<0) throw new Error("El tiempo no puede ser negativo ni infinito");
+  return seconds;
+}
+/* Duracion legible del tramo: "4m 00s", "1h 02m 03s", "45s" (1 decimal si hace falta). */
+function fmtRangeDur(sec){
+  let tenths=Math.round(Math.max(0,Number(sec)||0)*10);
+  const h=Math.floor(tenths/36000); tenths-=h*36000;
+  const m=Math.floor(tenths/600); tenths-=m*600;
+  const s=Math.floor(tenths/10), d=tenths%10;
+  const sTxt=d?`${s}.${d}`:String(s).padStart(2,"0");
+  if(h) return `${h}h ${String(m).padStart(2,"0")}m ${sTxt}s`;
+  if(m) return `${m}m ${sTxt}s`;
+  return d?`${s}.${d}s`:`${s}s`;
+}
+/* Segundos -> texto para los campos: MM:SS, o H:MM:SS si el video dura 1 h o mas. */
+function fmtRangeInput(t, forceHours){
+  t=Math.max(0,Math.floor(Number(t)||0));
+  const h=Math.floor(t/3600), m=Math.floor((t%3600)/60), s=t%60;
+  return (forceHours||h>0)
+    ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+    : `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+}
+
+let rangeLive=false, rangeKnownDuration=null;
+
+/* Duracion de referencia: preview del link o metadata del <video> local. */
+function rangeDurationRef(){
+  if(S.source==="url") return rangeKnownDuration;
+  const v=$("fileVisorVideo");
+  if(fileVisorBlob && !v.hidden && Number.isFinite(v.duration) && v.duration>0) return v.duration;
+  return null;
+}
+/* Estado del rango segun la vista previa del link (directo en vivo = bloqueado). */
+function applyRangePreview(p){
+  rangeLive=S.source==="url" && !!(p && p.is_live);
+  const d=p && !p.is_live ? Number(p.duration) : NaN;
+  rangeKnownDuration=Number.isFinite(d)&&d>0?d:null;
+  $("rangeStart").disabled=rangeLive;
+  $("rangeEnd").disabled=rangeLive;
+  $("rangeLiveNote").hidden=!rangeLive;
+  updateRangeNowButtons();
+  updateRangeStatus();
+}
+/* "Usar actual": solo con un archivo local cargado y reproducible en el visor. */
+function updateRangeNowButtons(){
+  const v=$("fileVisorVideo");
+  const usable=S.source==="file" && !!fileVisorBlob && !v.hidden && v.readyState>=1;
+  $("btnRangeStartNow").hidden=!usable;
+  $("btnRangeEndNow").hidden=!usable;
+}
+/* Lee y valida los campos. start/end en segundos (null = sin definir). */
+function readRange(){
+  if($("rangeStart").disabled) return {ok:true,start:null,end:null,error:""};
+  let start=null, end=null, error="";
+  try{ start=parseRangeTimecode($("rangeStart").value); }
+  catch(e){ error=e.message; }
+  if(!error){
+    try{ end=parseRangeTimecode($("rangeEnd").value); }
+    catch(e){ error=e.message; }
+  }
+  if(!error && end!==null && end<=(start===null?0:start)) error="El tiempo 'Hasta' debe ser mayor que 'Desde'";
+  return {ok:!error,start,end,error};
+}
+/* Linea de estado en vivo: duracion del tramo, referencia total o error claro.
+   Siempre textContent (nada de innerHTML). */
+function updateRangeStatus(){
+  const el=$("rangeStatus");
+  const r=readRange();
+  const ref=rangeDurationRef();
+  if(!r.ok){
+    el.textContent=r.error;
+    el.className="rangeStatus err";
+    el.hidden=false;
+    return r;
+  }
+  const over=ref!==null && r.start!==null && r.start>ref;
+  const parts=[];
+  if(r.start!==null || r.end!==null){
+    const from=r.start===null?0:r.start;  // solo "Hasta": el tramo arranca en 00:00
+    parts.push(r.end!==null
+      ? `Tramo seleccionado: ${fmtRangeDur(r.end-from)}`
+      : `Tramo seleccionado: desde ${fmtClock(from)} hasta el final`);
+    if(over) parts.push(`ojo: 'Desde' supera la duración del video (${fmtClock(ref)})`);
+  }
+  if(ref!==null) parts.push(`Duración del video: ${fmtClock(ref)}`);
+  if(!parts.length){ el.hidden=true; el.textContent=""; el.className="rangeStatus"; return r; }
+  el.textContent=parts.join(" · ");
+  el.className="rangeStatus "+(over?"warn":(r.start!==null||r.end!==null?"ok":""));
+  el.hidden=false;
+  return r;
+}
+function clearRangeFields(){
+  $("rangeStart").value="";
+  $("rangeEnd").value="";
+  updateRangeStatus();
+}
+$("rangeStart").addEventListener("input",updateRangeStatus);
+$("rangeEnd").addEventListener("input",updateRangeStatus);
+$("rangeStart").addEventListener("change",updateRangeStatus);
+$("rangeEnd").addEventListener("change",updateRangeStatus);
+$("btnRangeClear").addEventListener("click",clearRangeFields);
+function rangeUseCurrent(inputId){
+  const v=$("fileVisorVideo");
+  const forceHours=Number.isFinite(v.duration)&&v.duration>=3600;
+  $(inputId).value=fmtRangeInput(v.currentTime,forceHours);
+  updateRangeStatus();
+}
+$("btnRangeStartNow").addEventListener("click",()=>rangeUseCurrent("rangeStart"));
+$("btnRangeEndNow").addEventListener("click",()=>rangeUseCurrent("rangeEnd"));
 
 /* ---------------- Visor 1.0: monitor del directo ---------------- */
 let liveMonitorTimer=null, liveMonitorBusy=false;
@@ -2231,6 +2418,7 @@ function updateCreateMode(){
   const summary=$("createMode").value==="summary";
   $("narratorOptions").hidden=!summary;
   document.querySelectorAll(".clip-only-option").forEach(el=>el.hidden=summary);
+  $("rangeBox").hidden=summary;  // el backend no aplica rango al resumen narrado
   $("btnProcess").textContent=summary?"Generar resumen narrado":"Generar clips";
   if(summary) fillNarratorVoices();
 }
@@ -2284,7 +2472,18 @@ async function startJob(payload, which){
     if(which==="live"){ S.liveJobId=id; } else { S.jobId=id; }
     toast("Trabajo iniciado","ok");
     pollJob(id, which);
-  }catch(e){ if(which==="live") resetLiveMonitor(); setJobUI("inactivo",""); toast(e.message,"err"); }
+  }catch(e){
+    if(which==="live") resetLiveMonitor();
+    setJobUI("inactivo","");
+    /* HTTP 400 de /api/process (p. ej. rango invalido): mensaje visible en la linea de estado. */
+    if(e.status===400 && which==="main" && (payload.kind==="file"||payload.kind==="url")){
+      const el=$("rangeStatus");
+      el.textContent=e.message;
+      el.className="rangeStatus err";
+      el.hidden=false;
+    }
+    toast(e.message,"err");
+  }
 }
 
 async function pollJob(id, which){
@@ -2345,7 +2544,13 @@ $("btnProcess").addEventListener("click", ()=>{
     startJob(payload,"main");
     return;
   }
-  startJob(basePayload(kind,source),"main");
+  /* Rango Desde/Hasta: validar antes de enviar; si es invalido, no se llama al servidor. */
+  const range=readRange();
+  if(!range.ok){ updateRangeStatus(); toast(range.error,"err"); return; }
+  const payload=basePayload(kind,source);
+  if(range.start!==null) payload.range_start=range.start;
+  if(range.end!==null) payload.range_end=range.end;
+  startJob(payload,"main");
 });
 
 $("btnSetup").addEventListener("click", async ()=>{

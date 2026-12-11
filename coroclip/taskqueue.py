@@ -51,6 +51,11 @@ MIGRATIONS = {
     "attempts": "INTEGER NOT NULL DEFAULT 0",
 }
 
+# Tope de reintentos automaticos al arrancar: una tarea que ya se intento
+# varias veces y sigue incompleta (p. ej. el usuario cerro la app en medio)
+# se cierra como fallida en vez de revivir en cada arranque.
+MAX_AUTO_ATTEMPTS = 3
+
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
@@ -101,12 +106,29 @@ class TaskQueue:
                 self.conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} {definition}")
 
     def recover(self) -> int:
-        """Tareas que quedaron en 'running' (cierre inesperado) vuelven a cola."""
+        """Tareas que quedaron en 'running' (cierre inesperado) vuelven a cola.
+
+        Con tope: si ya lleva MAX_AUTO_ATTEMPTS intentos, se cierra como
+        fallida para no re-procesar el mismo video en cada arranque.
+        """
         with self._db_lock:
             cursor = self.conn.execute(
-                "UPDATE tasks SET status='queued', started_at=NULL WHERE status='running'"
+                "UPDATE tasks SET status='queued', started_at=NULL "
+                "WHERE status='running' AND attempts < ?",
+                (MAX_AUTO_ATTEMPTS,),
             )
-            return cursor.rowcount or 0
+            requeued = cursor.rowcount or 0
+            abandoned = self.conn.execute(
+                "UPDATE tasks SET status='failed', finished_at=?, error=? "
+                "WHERE status='running'",
+                (_now(),
+                 "Quedo incompleta tras varios intentos y no se reintenta sola. "
+                 "Volve a enviar el trabajo si lo necesitas."),
+            )
+            if abandoned.rowcount:
+                self.log(f"[cola] {abandoned.rowcount} tarea(s) vieja(s) cancelada(s): "
+                         "superaron el tope de reintentos automaticos")
+            return requeued
 
     # -- registro y envio ---------------------------------------------------
     def register(self, kind: str, handler: Callable) -> None:

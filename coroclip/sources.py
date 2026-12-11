@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .media import ffmpeg
+from .media import ffmpeg_dir
 from .util import (
     ensure_dir,
     format_timecode,
@@ -255,21 +255,34 @@ def _download_opts(cfg, template: str, hook=None, start=None, end=None) -> dict:
         opts["download_ranges"] = download_range_func(None, [(s, e)])
         opts["force_keyframes_at_cuts"] = False
     opts.update(js_runtime_opts())
-    try:
-        opts["ffmpeg_location"] = str(Path(ffmpeg(cfg)).parent)
-    except Exception:  # noqa: BLE001 - sin ffmpeg yt-dlp intenta igual
-        pass
+    # SIEMPRE que se resuelva una carpeta valida (no solo con rango: yt-dlp
+    # tambien necesita ffmpeg para mezclar video+audio). str absoluto, nunca
+    # None/Path/'.': si falta, yt-dlp aborta con "ffmpeg is not installed".
+    location = ffmpeg_dir(cfg)
+    if location:
+        opts["ffmpeg_location"] = location
     return opts
 
 
-def download(url: str, cfg, *, start=None, end=None, log=print) -> Path:
+def download(url: str, cfg, *, start=None, end=None, log=print, stop_event=None) -> Path:
     """Descarga un video (o SOLO un tramo si start/end estan definidos).
 
     start/end aceptan segundos, MM:SS o HH:MM:SS (normalize_range). Sin rango
-    (None, None) el comportamiento es identico al de siempre.
+    (None, None) el comportamiento es identico al de siempre. Con stop_event,
+    el 'Detener' de la GUI aborta la descarga en curso (yt-dlp lo soporta
+    nativamente con DownloadCancelled desde el progress hook).
     """
+    if stop_event is not None and stop_event.is_set():
+        raise RuntimeError("Trabajo detenido por el usuario.")
     start, end = normalize_range(start, end)
     has_range = start is not None or end is not None
+    if has_range and not ffmpeg_dir(cfg):
+        expected = Path(__file__).resolve().parent.parent / "tools" / "ffmpeg" / "bin"
+        raise RuntimeError(
+            "Para descargar por rango hace falta FFmpeg y no lo encontre ni en el "
+            f"proyecto ni en el PATH. Ruta esperada: {expected} "
+            "(ffmpeg.exe dentro de esa carpeta). Instalalo con: python -m coroclip setup"
+        )
     outdir = ensure_dir(Path(cfg.data) / "downloads")
     # Sufijo del tramo en el nombre: no pisar la descarga completa u otro tramo.
     suffix = range_suffix(start, end) if has_range else ""
@@ -277,13 +290,19 @@ def download(url: str, cfg, *, start=None, end=None, log=print) -> Path:
 
     try:
         from yt_dlp import YoutubeDL
+        from yt_dlp.utils import DownloadCancelled
     except ImportError:
         YoutubeDL = None  # type: ignore[assignment]
+        DownloadCancelled = None  # type: ignore[assignment]
 
     if YoutubeDL is not None:
         state = {"pct": -10}
 
         def hook(data):
+            if stop_event is not None and stop_event.is_set():
+                if DownloadCancelled is not None:
+                    raise DownloadCancelled("detenido por el usuario")
+                raise RuntimeError("Trabajo detenido por el usuario.")
             if data.get("status") == "downloading":
                 total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                 done = data.get("downloaded_bytes") or 0
@@ -308,12 +327,16 @@ def download(url: str, cfg, *, start=None, end=None, log=print) -> Path:
             with YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
         except Exception as exc:  # noqa: BLE001
-            if cookie_extra and _needs_login(str(exc)):
+            if DownloadCancelled is not None and isinstance(exc, DownloadCancelled):
+                raise RuntimeError("Descarga detenida por el usuario.") from exc
+            if cookie_extra and _needs_login(str(exc)) and not (stop_event is not None and stop_event.is_set()):
                 log("[aviso] YouTube pidio login; reintento con cookies guardadas")
                 try:
                     with YoutubeDL({**opts, **cookie_extra}) as ydl:
                         info = ydl.extract_info(url, download=True)
                 except Exception as exc2:  # noqa: BLE001
+                    if DownloadCancelled is not None and isinstance(exc2, DownloadCancelled):
+                        raise RuntimeError("Descarga detenida por el usuario.") from exc2
                     friendly = translate_yt_error(str(exc2))
                     raise RuntimeError(friendly or f"yt-dlp fallo:\n{exc2}") from exc2
             else:
@@ -345,18 +368,17 @@ def download(url: str, cfg, *, start=None, end=None, log=print) -> Path:
         *js_runtime_args(),
         url,
     ]
-    try:
-        cmd[3:3] = ["--ffmpeg-location", str(Path(ffmpeg(cfg)).parent)]
-    except Exception:  # noqa: BLE001
-        pass
+    location = ffmpeg_dir(cfg)
+    if location:
+        cmd[3:3] = ["--ffmpeg-location", location]
     if has_range:
         log(f"[sources] descargando tramo {format_timecode(start)} -> "
             f"{format_timecode(end) if end is not None else 'final'}")
     log(f"[..] descargando {url}")
-    proc = run(cmd, timeout=10800)
+    proc = run(cmd, timeout=10800, stop_event=stop_event)
     if proc.returncode != 0 and _needs_login(proc.stderr) and cookie_args(cfg):
         log("[aviso] YouTube pidio login; reintento con cookies guardadas")
-        proc = run(cmd[:-1] + cookie_args(cfg) + [cmd[-1]], timeout=10800)
+        proc = run(cmd[:-1] + cookie_args(cfg) + [cmd[-1]], timeout=10800, stop_event=stop_event)
     if proc.returncode != 0:
         friendly = translate_yt_error(proc.stderr)
         raise RuntimeError(friendly or f"yt-dlp fallo:\n{(proc.stderr or '')[-2000:]}")

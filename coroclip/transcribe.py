@@ -59,9 +59,16 @@ def _load_model(size: str, device: str, compute: str, download_root: Path):
     return _MODEL_CACHE[key]
 
 
-def transcribe(path: Path, cfg, log=print):
-    """Transcribe con faster-whisper. Devuelve dict o None si no esta disponible."""
+def transcribe(path: Path, cfg, log=print, stop_event=None):
+    """Transcribe con faster-whisper. Devuelve dict o None si no esta disponible.
+
+    Con stop_event, corta entre segmentos (Whisper genera de a uno): el
+    'Detener' de la GUI hace efecto en segundos, no al final del video.
+    Una transcripcion parcial NUNCA se guarda en cache.
+    """
     if not cfg.analysis.get("speech", True):
+        return None
+    if stop_event is not None and stop_event.is_set():
         return None
     if not available():
         log("[aviso] faster-whisper no esta instalado: sigo sin subtitulos ni analisis de habla.")
@@ -84,6 +91,9 @@ def transcribe(path: Path, cfg, log=print):
         Path(cfg.data) / "models",
     )
     audio = _load_audio(path, cfg)
+    if stop_event is not None and stop_event.is_set():
+        log("[..] transcripcion detenida por el usuario.")
+        return None
     options = {
         "language": None if language in ("auto", "") else language,
         "word_timestamps": True,
@@ -101,6 +111,9 @@ def transcribe(path: Path, cfg, log=print):
 
     segments = []
     for segment in segments_iter:
+        if stop_event is not None and stop_event.is_set():
+            log("[..] transcripcion detenida por el usuario.")
+            return None
         words = [
             {"start": round(float(w.start), 3), "end": round(float(w.end), 3), "word": w.word}
             for w in (segment.words or [])

@@ -6,16 +6,42 @@ import math
 import os
 import re
 import subprocess
+import time
 import unicodedata
 from pathlib import Path
 
 
-def run(cmd, *, cwd=None, timeout=None, check=False, env=None):
-    """Ejecuta un comando y devuelve el CompletedProcess (texto utf-8 tolerante)."""
-    proc = subprocess.run(
-        [str(c) for c in cmd],
+def _kill_tree(proc):
+    """Mata el proceso y sus hijos (ffmpeg/yt-dlp lanzan hijos en Windows)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        else:
+            proc.kill()
+    except Exception:  # noqa: BLE001 - respaldo: kill directo
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        proc.communicate(timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run(cmd, *, cwd=None, timeout=None, check=False, env=None, stop_event=None):
+    """Ejecuta un comando y devuelve el CompletedProcess (texto utf-8 tolerante).
+
+    Con stop_event revisa cada 0.5 s si el usuario pidio detener: mata el
+    arbol de procesos y lanza RuntimeError limpio (el trabajo queda detenido).
+    Sin stop_event el comportamiento es identico al de siempre.
+    """
+    args = [str(c) for c in cmd]
+    kwargs = dict(
         cwd=str(cwd) if cwd else None,
-        timeout=timeout,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -23,13 +49,29 @@ def run(cmd, *, cwd=None, timeout=None, check=False, env=None):
         encoding="utf-8",
         errors="replace",
     )
-    if check and proc.returncode != 0:
+    if stop_event is None:
+        proc = subprocess.run(args, timeout=timeout, **kwargs)
+        out, err, code = proc.stdout, proc.stderr, proc.returncode
+    else:
+        popen = subprocess.Popen(args, **kwargs)
+        deadline = time.monotonic() + timeout if timeout else None
+        while True:
+            if stop_event.is_set():
+                _kill_tree(popen)
+                raise RuntimeError("Trabajo detenido por el usuario.")
+            try:
+                out, err = popen.communicate(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if deadline is not None and time.monotonic() >= deadline:
+                    _kill_tree(popen)
+                    raise subprocess.TimeoutExpired(args, timeout) from None
+        code = popen.returncode
+    if check and code != 0:
         raise RuntimeError(
-            "Fallo el comando: {}\n{}".format(
-                " ".join(str(c) for c in cmd), (proc.stderr or "")[-3000:]
-            )
+            "Fallo el comando: {}\n{}".format(" ".join(args), (err or "")[-3000:])
         )
-    return proc
+    return subprocess.CompletedProcess(args, code, out, err)
 
 
 def ensure_dir(path) -> Path:

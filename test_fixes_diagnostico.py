@@ -3,7 +3,7 @@
 #   2) Cookies + runtime JS + mensaje anti-bots en sources/preview/download.
 #   3) Plazo TOTAL por proveedor en el pool de IA (texto y vision).
 #   4) Piso de score en el corte de respaldo + aviso unico de "directo mudo".
-#   5) Guardas estaticas de la interfaz (262 IDs, error de video, portada rota).
+#   5) Guardas estaticas de la interfaz (270 IDs: 262 + 8 del rango, error de video, portada rota).
 #
 # Ejecutar desde la carpeta del proyecto:  python test_fixes_diagnostico.py
 # No toca el proyecto real: usa COROCLIP_HOME temporal y lo borra al final.
@@ -546,7 +546,11 @@ def test_frontend(home: Path, cfg):
     print("\n5) guardas estaticas de index.html")
     html = (Path(__file__).parent / "coroclip" / "web" / "index.html").read_text(encoding="utf-8")
     ids = re.findall(r'id="([^"]+)"', html)
-    check("interfaz: 262 IDs intactos", len(ids) == 262, str(len(ids)))
+    # 262 IDs originales + 8 del Recorte por Rango (frontend Desde/Hasta).
+    range_ids = {"rangeBox", "rangeStart", "btnRangeStartNow", "rangeEnd",
+                 "btnRangeEndNow", "btnRangeClear", "rangeLiveNote", "rangeStatus"}
+    check("interfaz: 262 IDs originales + 8 del rango = 270", len(ids) == 270, str(len(ids)))
+    check("interfaz: IDs del rango presentes", range_ids.issubset(set(ids)), str(range_ids - set(ids)))
     check("interfaz: sin IDs duplicados", len(ids) == len(set(ids)))
     for needed in ("playerVideo", "playerModal", "clipsGrid", "playerTitle"):
         check(f"interfaz: ID clave presente ({needed})", needed in ids)

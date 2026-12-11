@@ -408,6 +408,9 @@ class Hub:
             source = str(inner.get("source") or "").strip()
             job = Job(kind, self._job_label(kind, source),
                       data_dir=Path(self.cfg.data), job_id=job_id or None)
+            # Sin task_id el boton Detener no podia cancelar la tarea de cola:
+            # el trabajo recuperado quedaba "running" para siempre en la base.
+            job.task_id = ctx.id
             if kind in ("url", "file"):
                 try:
                     r_start, r_end = normalize_range(inner.get("range_start"), inner.get("range_end"))
@@ -534,7 +537,8 @@ class Hub:
                     # El original del usuario no se modifica.
                     trims = ensure_dir(Path(cfg.data) / "trims")
                     target = trims / f"{source.stem}{range_suffix(r_start, r_end)}{source.suffix or '.mp4'}"
-                    source = trim_local_range(source, target, r_start, r_end, cfg, log=job.log)
+                    source = trim_local_range(source, target, r_start, r_end, cfg,
+                                              log=job.log, stop_event=job.stop_event)
                 clips = process_video(
                     source, cfg, mode=mode, platforms=platforms,
                     max_clips=_int(payload.get("clips")),
@@ -551,7 +555,8 @@ class Hub:
                 if not url:
                     raise RuntimeError("Falta el link.")
                 path = download(url, cfg, start=payload.get("range_start"),
-                                end=payload.get("range_end"), log=job.log)
+                                end=payload.get("range_end"), log=job.log,
+                                stop_event=job.stop_event)
                 clips = process_video(
                     path, cfg, mode=mode, platforms=platforms,
                     max_clips=_int(payload.get("clips")),
@@ -568,7 +573,7 @@ class Hub:
                 if not raw:
                     raise RuntimeError("Falta el video o el link para el resumen.")
                 if raw.lower().startswith(("http://", "https://")):
-                    path = download(raw, cfg, log=job.log)
+                    path = download(raw, cfg, log=job.log, stop_event=job.stop_event)
                 else:
                     path = Path(raw).expanduser()
                     if not path.is_absolute():
@@ -613,10 +618,16 @@ class Hub:
             job.status = "stopped" if job.stop_event.is_set() else "done"
             job.log("[ok] trabajo terminado")
         except Exception as exc:  # noqa: BLE001
-            job.status = "error"
-            job.error = str(exc)
-            job.log(f"[x] {exc}")
-            job.log(traceback.format_exc()[-2500:])
+            if job.stop_event.is_set():
+                # Detenido por el usuario (p. ej. corte de ffmpeg/yt-dlp/Whisper):
+                # se cierra como 'stopped', no como error con traza.
+                job.status = "stopped"
+                job.log(f"[..] trabajo detenido: {exc}")
+            else:
+                job.status = "error"
+                job.error = str(exc)
+                job.log(f"[x] {exc}")
+                job.log(traceback.format_exc()[-2500:])
         finally:
             if job.kind == "live":
                 # El directo termino o se detuvo: fuera la referencia y la cache.

@@ -62,6 +62,48 @@ def ffmpeg(cfg=None) -> str:
     return path
 
 
+def ffmpeg_bin(cfg=None) -> str | None:
+    """Ruta ABSOLUTA del ffmpeg real en disco, o None si no existe en ningun lado.
+
+    Orden: find_tool (env COROCLIP_FFMPEG/VIRALCUT_FFMPEG, cfg.tools, tools del
+    proyecto, PATH). Si devuelve un nombre simple ("ffmpeg"), se resuelve con
+    shutil.which. Fallback automatico a <raiz del proyecto>/tools/ffmpeg/bin,
+    aunque cfg.tools apunte a otra carpeta (p. ej. el fallback de AppData tras
+    el renombre viralcut -> coroclip).
+    """
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    candidates: list[str] = []
+    try:
+        found = find_tool("ffmpeg", cfg)
+    except Exception:  # noqa: BLE001 - sin cfg valido se prueba el fallback
+        found = None
+    if found:
+        candidates.append(found)
+        if not Path(found).is_absolute():
+            resolved = shutil.which(found)
+            if resolved:
+                candidates.append(resolved)
+    candidates.append(str(Path(__file__).resolve().parent.parent / "tools" / "ffmpeg" / "bin" / exe_name))
+    on_path = shutil.which("ffmpeg")
+    if on_path:
+        candidates.append(on_path)
+    for candidate in candidates:
+        path = Path(candidate)
+        if path.is_file():
+            return str(path.resolve())
+    return None
+
+
+def ffmpeg_dir(cfg=None) -> str:
+    """Carpeta ABSOLUTA (str) que contiene ffmpeg.exe y ffprobe.exe; "" si no hay.
+
+    Pensado para opts['ffmpeg_location'] de yt-dlp: siempre str absoluto de una
+    carpeta existente, nunca None, Path ni '.'.
+    """
+    exe = ffmpeg_bin(cfg)
+    return str(Path(exe).resolve().parent) if exe else ""
+
+
 def ffprobe(cfg=None) -> str:
     path = find_tool("ffprobe", cfg)
     if not path:
@@ -135,7 +177,7 @@ def probe(path: Path, cfg=None) -> MediaInfo:
     )
 
 
-def trim_local_range(src_path, out_path, start, end, cfg, *, log=print) -> Path:
+def trim_local_range(src_path, out_path, start, end, cfg, *, log=print, stop_event=None) -> Path:
     """Recorta el tramo [Desde, Hasta) de un video local SIN recomprimir.
 
     `-ss` antes de `-i` (busqueda rapida) + `-t` (duracion del tramo) +
@@ -174,7 +216,7 @@ def trim_local_range(src_path, out_path, start, end, cfg, *, log=print) -> Path:
                 out.unlink()
             except OSError:
                 pass
-        proc = run([*base, *codec_args, str(out)], timeout=1800)
+        proc = run([*base, *codec_args, str(out)], timeout=1800, stop_event=stop_event)
         if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
             if label != "copia directa":
                 log(f"[aviso] la copia directa fallo; tramo recortado con {label}.")

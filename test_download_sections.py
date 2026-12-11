@@ -424,6 +424,92 @@ def test_cli_parser():
             check("live: rechaza --start", True)
 
 
+# --------------------------------------------------------------------------
+# 6) ffmpeg_location REAL: FFmpegPostProcessor.available con el ffmpeg local
+# --------------------------------------------------------------------------
+
+def test_ffmpeg_location_real(home: Path, cfg):
+    print("\n6) ffmpeg_location real (offline, sin red)")
+    import yt_dlp
+    from yt_dlp.postprocessor import FFmpegPostProcessor
+
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    probe_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+
+    # Helper: ruta absoluta real, con y sin cfg.
+    exe = media.ffmpeg_bin(cfg)
+    check("ffmpeg_bin: devuelve str", isinstance(exe, str), str(exe))
+    check("ffmpeg_bin: archivo existente y absoluto", bool(exe) and Path(exe).is_file() and Path(exe).is_absolute(), str(exe))
+    folder = media.ffmpeg_dir(cfg)
+    check("ffmpeg_dir: carpeta absoluta str", isinstance(folder, str) and Path(folder).is_absolute(), str(folder))
+    check("ffmpeg_dir: coincide con el padre del ejecutable", folder == str(Path(exe).resolve().parent))
+    check("ffmpeg_dir: contiene ffmpeg y ffprobe",
+          (Path(folder) / exe_name).is_file() and (Path(folder) / probe_name).is_file(), folder)
+    check("ffmpeg_bin: funciona sin cfg", media.ffmpeg_bin() is not None)
+
+    # opts REALES de download(start="00:10", end="00:20"), capturadas con mock.
+    dl_dir = home / "data" / "downloads"
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    (dl_dir / "T-abc123.mp4").write_bytes(b"x" * 64)
+    saved_ydl = yt_dlp.YoutubeDL
+    instances: list = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = dict(opts)
+            instances.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=True):
+            return {"id": "abc123"}
+
+    url = "https://www.youtube.com/watch?v=abc123"
+    try:
+        yt_dlp.YoutubeDL = FakeYDL
+        sources.download(url, cfg, start="00:10", end="00:20", log=QUIET)
+        opts = instances[-1].opts
+        loc = opts.get("ffmpeg_location")
+        check("opts: ffmpeg_location es str absoluto",
+              isinstance(loc, str) and Path(loc).is_absolute(), str(loc))
+        check("opts: la carpeta existe con ffmpeg.exe",
+              bool(loc) and (Path(loc) / exe_name).is_file(), str(loc))
+
+        # YoutubeDL REAL + postprocessor REAL: available debe ser True.
+        yt_dlp.YoutubeDL = saved_ydl
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            pp = FFmpegPostProcessor(ydl)
+            check("FFmpegPostProcessor.available=True (ffmpeg local del proyecto)",
+                  pp.available is True, str(loc))
+
+        # Sin ffmpeg en ningun lado: error claro en espanol SOLO si hay rango.
+        yt_dlp.YoutubeDL = FakeYDL
+        saved_dir = sources.ffmpeg_dir
+        try:
+            sources.ffmpeg_dir = lambda cfg=None: ""
+            try:
+                sources.download(url, cfg, start="00:10", end="00:20", log=QUIET)
+                check("sin ffmpeg + rango: RuntimeError", False, "no lanzo error")
+            except RuntimeError as exc:
+                msg = str(exc)
+                check("sin ffmpeg + rango: RuntimeError", True)
+                check("error menciona tools/ffmpeg/bin", "tools" in msg and "ffmpeg" in msg and "bin" in msg, msg)
+                check("error sugiere python -m coroclip setup", "coroclip setup" in msg, msg)
+            # Sin rango NO se bloquea: yt-dlp intenta igual (sin ffmpeg_location).
+            instances.clear()
+            sources.download(url, cfg, log=QUIET)
+            check("sin ffmpeg + sin rango: no se bloquea", bool(instances))
+            check("sin ffmpeg: opts sin ffmpeg_location", "ffmpeg_location" not in instances[-1].opts)
+        finally:
+            sources.ffmpeg_dir = saved_dir
+    finally:
+        yt_dlp.YoutubeDL = saved_ydl
+
+
 def main() -> int:
     home = Path(tempfile.mkdtemp(prefix="coroclip-sections-"))
     os.environ["COROCLIP_HOME"] = str(home)
@@ -434,6 +520,7 @@ def main() -> int:
         test_trim_local(home, cfg)
         test_gui_validation(home, cfg)
         test_cli_parser()
+        test_ffmpeg_location_real(home, cfg)
         print(f"\n[ok] Recorte por rango: {len(CHECKS)} verificaciones pasaron.")
         return 0
     except Exception:

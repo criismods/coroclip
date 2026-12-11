@@ -92,10 +92,13 @@ def process_video(
 
     transcript = None
     if info.has_audio and (cfg.render.get("subtitles", True) or cfg.analysis.get("speech", True)):
-        transcript = transcribe.transcribe(source, cfg, log=log)
+        transcript = transcribe.transcribe(source, cfg, log=log, stop_event=stop_event)
     elif not info.has_audio:
         log("[aviso] el video no tiene audio: detecto momentos por cambios de escena.")
 
+    if stop_event is not None and stop_event.is_set():
+        log("[..] detenido por el usuario.")
+        return []
     source_language = str((transcript or {}).get("language") or cfg.general.get("language", "auto"))
     output_lang = str(cfg.general.get("output_language", "original") or "original").lower()
     if transcript and output_lang not in ("", "original", "auto"):
@@ -293,7 +296,10 @@ def process_summary(source, cfg, *, mode=None, platforms=None, target_duration=N
 
     log(f"\n=== Resumen narrado de {source.name} ===")
     info = probe(source, cfg)
-    transcript = transcribe.transcribe(source, cfg, log=log) if info.has_audio else None
+    transcript = transcribe.transcribe(source, cfg, log=log, stop_event=stop_event) if info.has_audio else None
+    if stop_event is not None and stop_event.is_set():
+        log("[..] detenido por el usuario.")
+        return []
     if not transcript:
         raise RuntimeError("Necesito audio con transcripcion para armar el resumen narrado.")
 
