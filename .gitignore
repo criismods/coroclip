@@ -13,3 +13,20 @@ __pycache__/
 *.wav
 *.png
 *.jpg
+
+# Privado y local
+.env.*
+!.env.example
+cookies*.txt
+token.json
+tokens.json
+*.token
+*.log
+*.bak
+resumenes/
+.opencode/
+opencode.json
+docs_privados/
+ARQUITECTURA-*.md
+PROMPT-PARA-GEMINI.md
+coroclip-mi-version.html
