@@ -191,12 +191,20 @@ def process_video(
                 source, candidate.start, candidate.end, video_path, cfg,
                 ass_path=ass_path, hook_text=hook_text, segments=segments or None, log=log,
             )
+            cover_status = {}
             cover = cover_module.generate_cover(
                 source, candidate.start, candidate.end, folder / "portada.jpg", cfg,
                 cover_title=meta.get("cover_title", ""),
                 layout=str(cfg.render.get("layout", "auto")),
                 segments=segments or None,
                 preferred_timestamp=visual["best_frame_time"] if visual else None,
+                title=meta.get("title", ""),
+                summary=meta.get("summary", ""),
+                editorial_preset=str(cfg.analysis.get("editorial_preset", "mixto")),
+                visual_context=visual_context,
+                transcript_excerpt=" ".join(str(clip_text or "").split())[:400],
+                log=log,
+                ai_status=cover_status,
             )
             payload = metadata.clip_metadata_payload(
                 meta,
@@ -210,6 +218,8 @@ def process_video(
             payload["source_language"] = source_language
             payload["output_language"] = effective_language
             payload["segments"] = segments
+            if cover_status.get("cover_ai_prompt"):
+                payload["cover_ai_prompt"] = cover_status["cover_ai_prompt"]
             if visual:
                 payload["visual_context"] = visual_context
                 payload["visual_score"] = visual["visual_score"]
@@ -376,6 +386,14 @@ def process_summary(source, cfg, *, mode=None, platforms=None, target_duration=N
         source, beats[0]["source_start"], beats[-1]["source_end"], folder / "portada.jpg", cfg,
         cover_title=script["cover_title"],
         layout=str(cfg.render.get("layout", "auto")),
+        title=script.get("title", ""),
+        summary=script.get("summary", ""),
+        editorial_preset=str(cfg.analysis.get("editorial_preset", "mixto")),
+        visual_context="",
+        transcript_excerpt=" ".join(str(transcribe.text_between(
+            transcript, beats[0]["source_start"], beats[-1]["source_end"],
+        ) or "").split())[:400],
+        log=log,
     )
 
     total_duration = sum(float(beat["final_duration"]) for beat in beats)

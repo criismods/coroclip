@@ -66,8 +66,11 @@ watermark_image = ""             # PNG transparente (data/assets/watermark.png)
 watermark_position = "top-right" # top-left | top-right | bottom-left | bottom-right
 watermark_opacity = 0.75         # 0.15 a 1.0
 watermark_scale = 0.16           # proporcion respecto al ancho (1080px)
-cover_style = "viral"            # viral | meme | clean
+cover_style = "viral"            # viral | meme | clean | ai
 cover_badge = ""                 # etiqueta arriba del titulo (vacio = segun enfoque)
+cover_ai_model = "@cf/black-forest-labs/flux-1-schnell"
+cover_ai_steps = 4               # Flux Schnell admite 1-8
+cover_ai_timeout = 30            # plazo total para generar el fondo (segundos)
 
 [llm]
 enabled = false          # true para activar IA (titulos/hashtags)

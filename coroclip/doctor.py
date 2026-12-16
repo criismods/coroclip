@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from . import llm
+from . import cover as cover_module, llm
 from .media import find_tool
 from .util import run
 
@@ -118,6 +118,11 @@ def run_doctor(cfg, log=print):
         f"{local['base_url']} | {len(models)} modelo(s) detectados"
         + (f": {', '.join(models[:4])}" if models else " (no responde o sin modelos)")
         + (f" | configurado={local['model']}" if local["model"] else ""),
+    )
+    ai_cover = cover_module.is_ai_cover_available(cfg)
+    line(
+        "ok" if ai_cover else "info", "Portada IA",
+        "Cloudflare Flux lista" if ai_cover else "sin configurar (Cloudflare Flux)",
     )
 
     log("\n  Modo de publicacion actual: " + str(cfg.publish.get("mode")))

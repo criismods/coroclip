@@ -282,6 +282,16 @@
   .llmResult{margin-top:10px;font-size:12.5px;line-height:1.5}
   .llmResult.ok{color:#7dffcb}
   .llmResult.err{color:#ff9aae}
+
+  /* ---------- Portada IA (Flux): avisos discretos, sin IDs nuevos ---------- */
+  .aiCoverStatus.ok{color:#7dffcb}
+  .aiCoverStatus.warn{color:#ffe0a8}
+  .aiCoverExtra{
+    margin-top:12px;padding:12px 14px 14px;border:1px solid var(--border);
+    border-radius:12px;background:rgba(7,9,15,.45);
+  }
+  .aiCoverExtra .options{margin-top:0}
+  .aiCoverExtra .hint{margin-top:10px}
   .modelInfo{
     margin-top:8px;padding:11px 13px;border:1px solid var(--border);border-radius:12px;
     background:rgba(7,10,17,.75);font-size:12px;line-height:1.6;color:var(--muted);
@@ -563,6 +573,7 @@
   }
   .toast.ok{border-color:rgba(46,230,168,.45);box-shadow:0 18px 42px rgba(0,0,0,.55), 0 0 20px rgba(46,230,168,.12)}
   .toast.err{border-color:rgba(255,92,122,.50);box-shadow:0 18px 42px rgba(0,0,0,.55), 0 0 20px rgba(255,92,122,.14)}
+  .toast.warn{border-color:rgba(255,176,32,.50);box-shadow:0 18px 42px rgba(0,0,0,.55), 0 0 20px rgba(255,176,32,.14)}
   .toast b{display:block;margin-bottom:2px;color:#fff}
   @keyframes slide{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
 
@@ -1220,6 +1231,7 @@
               <option value="viral">Viral llamativa</option>
               <option value="meme">Meme</option>
               <option value="clean">Limpia</option>
+              <option value="ai">IA generativa (Cloudflare Flux)</option>
             </select>
           </label>
           <label class="field"><span>Etiqueta de portada (opcional)</span><input type="text" id="coverBadge" placeholder="Vacío = según el enfoque"></label>
@@ -1231,6 +1243,14 @@
             <input type="file" id="wmFile" accept="image/png,image/webp" hidden>
             <input type="text" id="wmImage" hidden>
           </label>
+        </div>
+        <p class="hint aiCoverStatus" data-ai-cover="settingsStatus">Portada IA: consultando disponibilidad…</p>
+        <div class="aiCoverExtra" data-ai-cover="settingsExtra" hidden>
+          <div class="options">
+            <label class="field"><span>Pasos de generación (1-8)</span><input type="number" data-ai-cover="steps" min="1" max="8" step="1" value="4"></label>
+            <label class="field"><span>Timeout IA en segundos (5-120)</span><input type="number" data-ai-cover="timeout" min="5" max="120" step="1" value="30"></label>
+          </div>
+          <p class="hint">Más pasos = más detalle y más lento. Si Flux tarda más que el timeout, se usa el respaldo Viral.</p>
         </div>
         <h4 class="subTitle">Subtítulos modernos</h4>
         <div class="options">
@@ -1374,8 +1394,13 @@
         <option value="viral">Viral llamativa</option>
         <option value="meme">Meme</option>
         <option value="clean">Limpia</option>
+        <option value="ai">IA generativa (Cloudflare Flux)</option>
       </select>
     </label>
+    <label class="field" data-ai-cover="promptWrap" hidden><span>Prompt visual para Flux (opcional)</span>
+      <textarea data-ai-cover="prompt" rows="3" placeholder="Opcional: describe la escena visual en español o inglés (vacío = automático)"></textarea>
+    </label>
+    <p class="hint aiCoverStatus warn" data-ai-cover="modalWarn" hidden>Sin credenciales de Cloudflare (CF_ACCOUNT_ID y CF_API_TOKEN en el Pool Multi-API), la portada IA caerá al estilo Viral.</p>
     <div class="row" style="margin-top:14px">
       <button class="btn primary" id="btnCoverDo">Regenerar</button>
     </div>
@@ -2723,7 +2748,7 @@ function renderClips(){
   grid.innerHTML=list.map(c=>`
     <article class="clipCard" data-id="${esc(c.id)}">
       <div class="cover">
-        ${c.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(c.id))}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        ${c.cover?`<img loading="lazy" src="${coverUrl(c.id)}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
         <span class="dur">${fmtDur(c.duration)}</span>
         <button class="play" data-act="play" title="Reproducir">▶</button>
       </div>
@@ -2804,12 +2829,45 @@ async function openThing(payload){
 document.querySelectorAll("[data-open]").forEach(btn=>btn.addEventListener("click",()=>openThing({kind:btn.dataset.open})));
 
 /* ---------------- Portadas ---------------- */
+/* Portada IA (Flux): los elementos nuevos usan data-ai-cover, nunca IDs. */
+const aiEl=(name)=>document.querySelector(`[data-ai-cover="${name}"]`);
+
+/* Anti-cache de portadas: tras regenerar, la miniatura se recarga al instante
+   en Biblioteca y Feed con &v=<timestamp>, sin recargar la pagina. */
+S.coverBust={};
+function coverUrl(id){
+  const v=S.coverBust[id];
+  return mediaUrl("/media/cover/"+encodeURIComponent(id))+(v?"&v="+encodeURIComponent(v):"");
+}
+function bustCover(id){
+  if(!id) return;
+  S.coverBust[id]=Date.now();
+  const url=coverUrl(id);
+  document.querySelectorAll(".clipCard").forEach(card=>{
+    if(card.dataset.id!==id) return;
+    const img=card.querySelector(".cover img");
+    if(img) img.src=url;
+  });
+}
+
+function updateAiCoverModal(){
+  const isAi=$("coverStyleInput").value==="ai";
+  const wrap=aiEl("promptWrap");
+  if(wrap) wrap.hidden=!isAi;
+  const warn=aiEl("modalWarn");
+  if(warn) warn.hidden=!(isAi && S.info?.render?.ai_cover_available===false);
+}
+$("coverStyleInput").addEventListener("change",updateAiCoverModal);
+
 function openCover(clip){
   if(!clip) return;
   S.coverClip=clip;
   $("coverClipTitle").textContent=clip.title||clip.id;
   $("coverTitleInput").value=clip.cover_title||clip.title||"";
   $("coverStyleInput").value=S.info?.render?.cover_style||"viral";
+  const prompt=aiEl("prompt");
+  if(prompt) prompt.value=clip.cover_ai_prompt||"";
+  updateAiCoverModal();
   $("coverResult").textContent="";
   $("coverResult").className="llmResult";
   $("coverModal").hidden=false;
@@ -2818,17 +2876,28 @@ function openCover(clip){
 $("btnCoverDo").addEventListener("click",async ()=>{
   if(!S.coverClip) return;
   const btn=$("btnCoverDo");
-  btn.disabled=true; btn.textContent="Generando...";
+  const style=$("coverStyleInput").value;
+  const isAi=style==="ai";
+  btn.disabled=true;
+  btn.textContent=isAi?"Generando fondo IA con Flux...":"Generando...";
   $("coverResult").className="llmResult";
-  $("coverResult").textContent="Buscando el mejor frame y componiendo la portada...";
+  $("coverResult").textContent=isAi?"Generando fondo IA con Flux...":"Buscando el mejor frame y componiendo la portada...";
   try{
-    const r=await api("/api/clips/regenerate-cover",{method:"POST",body:JSON.stringify({
+    const payload={
       clip_id:S.coverClip.id,
       cover_title:$("coverTitleInput").value.trim(),
-      cover_style:$("coverStyleInput").value
-    })});
-    toast("Portada regenerada","ok");
+      cover_style:style
+    };
+    if(isAi) payload.ai_prompt=(aiEl("prompt")?.value||"").trim();
+    const r=await api("/api/clips/regenerate-cover",{method:"POST",body:JSON.stringify(payload)});
+    if(r.used_fallback===true){
+      toast(r.note||"Flux no estuvo disponible: se usó el respaldo Viral.","warn","Portada con respaldo Viral");
+    }else{
+      toast("Portada regenerada","ok");
+    }
     $("coverModal").hidden=true;
+    bustCover(S.coverClip.id);
+    if(r.clip) refreshFeedCard(r.clip);
     await refreshClips();
   }catch(e){
     $("coverResult").className="llmResult err";
@@ -2856,6 +2925,12 @@ function fillRender(info){
   $("wmScale").value=r.watermark_scale??0.16;
   $("coverStyle").value=r.cover_style||"viral";
   $("coverBadge").value=r.cover_badge||"";
+  /* Portada IA: si /api/info no expone steps/timeout se conserva lo elegido
+     en la interfaz (defaults 4 y 30 en el HTML). */
+  const aiSteps=aiEl("steps"), aiTimeout=aiEl("timeout");
+  if(aiSteps && r.cover_ai_steps!=null) aiSteps.value=Math.max(1,Math.min(8,Math.round(Number(r.cover_ai_steps))||4));
+  if(aiTimeout && r.cover_ai_timeout!=null) aiTimeout.value=Math.max(5,Math.min(120,Math.round(Number(r.cover_ai_timeout))||30));
+  updateAiCoverSettings();
   $("wmLogoInfo").textContent=r.has_watermark_image?"logo cargado":"sin logo";
   /* Subtítulos modernos: el estilo guardado también se refleja en Crear/Directo. */
   const subStyle=r.subtitle_style||"pop";
@@ -2881,6 +2956,35 @@ function updateWmChip(){
   $("wmChip").className="chip "+(on?"ok":"");
 }
 $("wmEnabled").addEventListener("change",updateWmChip);
+
+/* ---------------- Portada IA en Ajustes (Flux) ---------------- */
+function clampAiSteps(v){
+  const n=Math.round(Number(v));
+  return Number.isFinite(n)?Math.max(1,Math.min(8,n)):4;
+}
+function clampAiTimeout(v){
+  const n=Math.round(Number(v));
+  return Number.isFinite(n)?Math.max(5,Math.min(120,n)):30;
+}
+function updateAiCoverSettings(){
+  const r=S.info?.render||{};
+  const status=aiEl("settingsStatus");
+  if(status){
+    if(r.ai_cover_available===true){
+      status.textContent="Flux listo · "+(r.cover_ai_model||"@cf/black-forest-labs/flux-1-schnell");
+      status.className="hint aiCoverStatus ok";
+    }else if(r.ai_cover_available===false){
+      status.textContent="Portada IA no disponible: requiere CF_ACCOUNT_ID y CF_API_TOKEN en el Pool Multi-API. Sin credenciales, la portada caerá al estilo Viral.";
+      status.className="hint aiCoverStatus warn";
+    }else{
+      status.textContent="Portada IA: consultando disponibilidad…";
+      status.className="hint aiCoverStatus";
+    }
+  }
+  const extra=aiEl("settingsExtra");
+  if(extra) extra.hidden=$("coverStyle").value!=="ai";
+}
+$("coverStyle").addEventListener("change",updateAiCoverSettings);
 
 /* ---------------- Subtítulos modernos: vista previa en vivo (CSS puro) ---------------- */
 const SUB_PREVIEW_WORDS=["ESTO","SE","PRENDIÓ"];
@@ -2967,6 +3071,8 @@ $("btnWmSave").addEventListener("click",async ()=>{
       watermark_scale:Number($("wmScale").value),
       cover_style:$("coverStyle").value,
       cover_badge:$("coverBadge").value.trim(),
+      cover_ai_steps:clampAiSteps(aiEl("steps")?.value),
+      cover_ai_timeout:clampAiTimeout(aiEl("timeout")?.value),
       subtitle_style:$("subStyleDefault").value,
       subtitle_font:$("subFont").value,
       subtitle_color:$("subColor").value,
@@ -3126,7 +3232,7 @@ function feedCardHTML(clip){
   return `
     <article class="clipCard" data-id="${esc(clip.id)}">
       <div class="cover">
-        ${clip.cover?`<img loading="lazy" src="${mediaUrl("/media/cover/"+encodeURIComponent(clip.id))}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
+        ${clip.cover?`<img loading="lazy" src="${coverUrl(clip.id)}" alt="" onerror="coverFallback(this)">`:`<div style="height:100%;display:grid;place-items:center;color:#39435a">sin portada</div>`}
         <span class="dur">${fmtDur(clip.duration)}</span>
         <button class="play" data-act="play" title="Reproducir">▶</button>
       </div>

@@ -83,8 +83,11 @@ DEFAULTS = {
         "watermark_position": "top-right",  # top-left | top-right | bottom-left | bottom-right
         "watermark_opacity": 0.75,      # 0.15 a 1.0
         "watermark_scale": 0.16,        # proporcion del ancho (1080px)
-        "cover_style": "viral",         # viral | meme | clean
+        "cover_style": "viral",         # viral | meme | clean | ai
         "cover_badge": "",              # vacio = automatica segun enfoque
+        "cover_ai_model": "@cf/black-forest-labs/flux-1-schnell",
+        "cover_ai_steps": 4,            # Flux Schnell: 1-8
+        "cover_ai_timeout": 30,         # plazo total de la generacion (segundos)
     },
     "llm": {
         "enabled": False,

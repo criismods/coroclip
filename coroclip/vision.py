@@ -10,7 +10,9 @@ funciones devuelven None rapido y el pipeline sigue exactamente igual.
 from __future__ import annotations
 
 import base64
+import io
 import subprocess
+from pathlib import Path
 
 from . import llm
 from .media import ffmpeg
@@ -156,3 +158,43 @@ def analyze_clip_visuals(video_path, start, end, transcript_text, cfg, *,
     except Exception as exc:  # noqa: BLE001 - la vision es opcional
         log(f"[aviso] vision: {exc}")
         return None
+
+
+def describe_cover_frame(frame_path, cfg, *, log=print, timeout: float = 10.0) -> str:
+    """1-2 frases en ingles del fotograma clave, para el prompt de portada IA.
+
+    Reutiliza el motor visual existente (llm.chat_vision_json) con un plazo
+    corto. Sin proveedor con vision, sin Pillow o ante cualquier fallo
+    devuelve "" en silencio: la portada sigue con titulo/resumen.
+    """
+    try:
+        if not llm.has_vision_provider(cfg):
+            return ""
+        from PIL import Image
+
+        # El cliente multimodal envia data:image/jpeg: el frame PNG de la
+        # portada se convierte a JPEG antes de mandarlo.
+        with Image.open(frame_path) as image:
+            image.load()
+            buffer = io.BytesIO()
+            image.convert("RGB").save(buffer, "JPEG", quality=85)
+        b64 = base64.b64encode(buffer.getvalue()).decode("ascii")
+        user = (
+            "Describe this single video frame in 1-2 short English sentences for an image "
+            "generator. State only what is really visible: the number and gender of people, "
+            "their actual action, and the setting/objects. Do not invent anything. "
+            'Reply with strict JSON: {"description": "..."}'
+        )
+        data = llm._call_with_deadline(
+            lambda: llm.chat_vision_json(
+                VISION_SYSTEM, user, [b64], cfg,
+                temperature=0.2, max_tokens=120, log=log,
+            ),
+            max(1.0, float(timeout)), "cover-frame",
+        )
+        if isinstance(data, dict):
+            return " ".join(str(data.get("description") or "").split())[:400]
+        return ""
+    except Exception as exc:  # noqa: BLE001 - describir el frame es opcional
+        log(f"[aviso] vision portada: {exc}")
+        return ""

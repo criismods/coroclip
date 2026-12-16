@@ -1024,6 +1024,8 @@ def render_status(cfg) -> dict:
         "watermark_scale": float(r.get("watermark_scale", 0.16)),
         "cover_style": str(r.get("cover_style", "viral")),
         "cover_badge": str(r.get("cover_badge", "")),
+        "ai_cover_available": cover_module.is_ai_cover_available(cfg),
+        "cover_ai_model": str(r.get("cover_ai_model", cover_module.DEFAULT_AI_COVER_MODEL)),
         "subtitle_style": str(r.get("subtitle_style", "pop")),
         "subtitle_font": str(r.get("subtitle_font", "Montserrat")),
         "subtitle_color": str(r.get("subtitle_color", "#FFFFFF")),
@@ -1055,7 +1057,7 @@ def save_render_settings(hub: Hub, payload: dict) -> dict:
     if position not in cover_module.WATERMARK_POSITIONS:
         raise ValueError("Posicion de marca de agua desconocida")
     style = str(payload.get("cover_style") or current.get("cover_style", "viral")).lower()
-    if style not in ("viral", "meme", "clean"):
+    if style not in ("viral", "meme", "clean", "ai"):
         raise ValueError("Estilo de portada desconocido")
 
     # Subtitulos: los campos que no llegan en el payload conservan su valor
@@ -1072,6 +1074,16 @@ def save_render_settings(hub: Hub, payload: dict) -> dict:
 
     opacity = _float(payload.get("watermark_opacity"))
     scale = _float(payload.get("watermark_scale"))
+    ai_steps = _int(payload.get("cover_ai_steps"))
+    if ai_steps is None:
+        ai_steps = _int(current.get("cover_ai_steps")) or 4
+    ai_timeout = _float(payload.get("cover_ai_timeout"))
+    if ai_timeout is None:
+        ai_timeout = _float(current.get("cover_ai_timeout")) or 30.0
+    ai_model = str(
+        payload.get("cover_ai_model") or current.get("cover_ai_model")
+        or cover_module.DEFAULT_AI_COVER_MODEL
+    ).strip()
     render_config = {
         "watermark_enabled": bool(payload.get("watermark_enabled")),
         "watermark_mode": mode,
@@ -1082,6 +1094,9 @@ def save_render_settings(hub: Hub, payload: dict) -> dict:
         "watermark_scale": max(0.05, min(0.6, scale if scale is not None else 0.16)),
         "cover_style": style,
         "cover_badge": str(payload.get("cover_badge") or "").strip(),
+        "cover_ai_model": ai_model,
+        "cover_ai_steps": max(1, min(8, ai_steps)),
+        "cover_ai_timeout": max(1.0, min(120.0, ai_timeout)),
         "subtitle_style": sub_style,
         "subtitle_font": sub_font,
         "subtitle_color": sub_color,
@@ -1100,11 +1115,32 @@ def regenerate_cover(hub: Hub, payload: dict) -> dict:
     folder = Path(clip["folder"])
     title = str(payload.get("cover_title") or "").strip() or clip.get("cover_title") or clip.get("title") or ""
     style = str(payload.get("cover_style") or "").strip().lower()
-    if style and style not in ("viral", "meme", "clean"):
+    if style and style not in ("viral", "meme", "clean", "ai"):
         raise ValueError("Estilo de portada desconocido")
 
     meta_path = folder / "metadata.json"
     data = read_json(meta_path, {}) or {}
+
+    # Contexto real del clip para la portada IA: descripcion visual guardada
+    # (visual_description/visual_context) y extracto corto de la transcripcion.
+    visual_context = str(data.get("visual_description") or data.get("visual_context") or "")
+    transcript_excerpt = str(data.get("transcript") or "")
+    if not transcript_excerpt.strip():
+        words = data.get("words")
+        if not isinstance(words, list):
+            words = []
+            name = str(data.get("words_file") or "").strip()
+            if name:
+                candidate = (folder / name).resolve()
+                root = folder.resolve()
+                if candidate != root and root in candidate.parents and candidate.is_file():
+                    loaded = read_json(candidate, [])
+                    words = loaded if isinstance(loaded, list) else []
+        if isinstance(words, list):
+            transcript_excerpt = " ".join(
+                str(word.get("word") or "") for word in words if isinstance(word, dict)
+            )
+    transcript_excerpt = " ".join(transcript_excerpt.split())[:400]
 
     source = Path(str(clip.get("source") or ""))
     start = float(clip.get("start") or 0.0)
@@ -1116,6 +1152,7 @@ def regenerate_cover(hub: Hub, payload: dict) -> dict:
         end = max(0.5, float(clip.get("duration") or 1.0))
 
     previous_style = hub.cfg.render.get("cover_style")
+    ai_status = {}
     try:
         if style:
             hub.cfg.render["cover_style"] = style
@@ -1124,6 +1161,16 @@ def regenerate_cover(hub: Hub, payload: dict) -> dict:
             cover_title=title,
             layout=str(hub.cfg.render.get("layout", "auto")),
             segments=data.get("segments") or None,
+            ai_prompt=str(payload.get("ai_prompt") or ""),
+            title=clip.get("title") or data.get("title") or "",
+            summary=clip.get("summary") or data.get("summary") or "",
+            editorial_preset=str(
+                data.get("editorial_preset")
+                or hub.cfg.analysis.get("editorial_preset", "mixto")
+            ),
+            visual_context=visual_context,
+            transcript_excerpt=transcript_excerpt,
+            ai_status=ai_status,
         )
     finally:
         hub.cfg.render["cover_style"] = previous_style
@@ -1132,9 +1179,13 @@ def regenerate_cover(hub: Hub, payload: dict) -> dict:
     data["titulo_portada"] = title
     if style:
         data["cover_style"] = style
+    if ai_status.get("cover_ai_prompt"):
+        data["cover_ai_prompt"] = ai_status["cover_ai_prompt"]
     write_json(meta_path, data)
     return {
         "ok": True, "cover": str(out), "cover_title": title,
+        "used_fallback": bool(ai_status.get("used_fallback", False)),
+        "note": str(ai_status.get("note") or ""),
         "clip": load_clip(hub.cfg, clip["id"]),
     }
 
