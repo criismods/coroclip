@@ -52,7 +52,7 @@ No hace falta instalar ffmpeg a mano: el comando `setup` lo descarga y lo deja e
 Abri PowerShell en la carpeta del proyecto:
 
 ```powershell
-cd "coroclip"
+cd coroclip
 ```
 
 **1. Dependencias opcionales** (links, directos y subtitulos):
@@ -411,7 +411,7 @@ La interfaz se puede empaquetar con **PyInstaller** en modo `one-folder`: un eje
 ### Windows (.exe)
 
 ```powershell
-cd "coroclip"
+cd coroclip
 python -m pip install pyinstaller pillow
 .\build\build_windows.ps1
 ```
