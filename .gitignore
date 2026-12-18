@@ -30,3 +30,9 @@ docs_privados/
 ARQUITECTURA-*.md
 PROMPT-PARA-GEMINI.md
 coroclip-mi-version.html
+config.toml
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
