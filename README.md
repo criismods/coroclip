@@ -55,6 +55,13 @@ Abri PowerShell en la carpeta del proyecto:
 cd coroclip
 ```
 
+**0. Configuracion local** (primera vez al clonar):
+
+```powershell
+Copy-Item config.example.toml config.toml
+# En Linux/macOS: cp config.example.toml config.toml
+```
+
 **1. Dependencias opcionales** (links, directos y subtitulos):
 
 ```powershell
